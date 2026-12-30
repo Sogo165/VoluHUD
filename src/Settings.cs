@@ -17,6 +17,7 @@ namespace VoluHUD
         public string Curve = "windows";
         public bool UpdateCheck = true;
         public bool Glass = true; // frosted glass effect (false = plain translucent surface)
+        public string Language = "auto"; // auto = follow Windows, cs = Czech, en = English
 
         public void Normalize()
         {
@@ -26,6 +27,8 @@ namespace VoluHUD
             if (!SettingsStore.IsValidStep(Step)) Step = 2;
             string c = SettingsStore.NormalizeCurve(Curve);
             Curve = c != null ? c : "windows";
+            string l = SettingsStore.NormalizeLanguage(Language);
+            Language = l != null ? l : "auto";
         }
     }
 
@@ -36,6 +39,7 @@ namespace VoluHUD
         static readonly string[] Positions = { "top-left", "top-right", "bottom-right", "bottom-left", "bottom-center", "top-center" };
         static readonly int[] Steps = { 1, 2, 5, 10 };
         static readonly string[] Curves = { "windows", "db" };
+        static readonly string[] Languages = { "auto", "cs", "en" };
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         public static string Dir
@@ -63,6 +67,13 @@ namespace VoluHUD
             if (string.IsNullOrEmpty(k)) return null;
             string t = k.Trim().ToLowerInvariant();
             for (int i = 0; i < Curves.Length; i++) if (Curves[i] == t) return t;
+            return null;
+        }
+        public static string NormalizeLanguage(string k)
+        {
+            if (string.IsNullOrEmpty(k)) return null;
+            string t = k.Trim().ToLowerInvariant();
+            for (int i = 0; i < Languages.Length; i++) if (Languages[i] == t) return t;
             return null;
         }
         public static bool IsValidStep(int pct)
@@ -100,6 +111,7 @@ namespace VoluHUD
             public string Curve;
             public bool? UpdateCheck;
             public bool? Glass;
+            public string Language;
             public int Count
             {
                 get
@@ -111,6 +123,7 @@ namespace VoluHUD
                     if (Curve != null) c++;
                     if (UpdateCheck.HasValue) c++;
                     if (Glass.HasValue) c++;
+                    if (Language != null) c++;
                     return c;
                 }
             }
@@ -122,6 +135,7 @@ namespace VoluHUD
                 if (Curve == null && o.Curve != null) Curve = o.Curve;
                 if (!UpdateCheck.HasValue && o.UpdateCheck.HasValue) UpdateCheck = o.UpdateCheck;
                 if (!Glass.HasValue && o.Glass.HasValue) Glass = o.Glass;
+                if (Language == null && o.Language != null) Language = o.Language;
             }
         }
 
@@ -156,6 +170,8 @@ namespace VoluHUD
                     if (m.Success) { bool? b = ParseOnOff(m.Groups[1].Value); if (b.HasValue) res.UpdateCheck = b.Value; continue; }
                     m = Regex.Match(line, @"^\s*Glass\s*=\s*(.+?)\s*$", RegexOptions.IgnoreCase);
                     if (m.Success) { bool? b = ParseOnOff(m.Groups[1].Value); if (b.HasValue) res.Glass = b.Value; continue; }
+                    m = Regex.Match(line, @"^\s*Language\s*=\s*(.+?)\s*$", RegexOptions.IgnoreCase);
+                    if (m.Success) { string lk = NormalizeLanguage(m.Groups[1].Value); if (lk != null) res.Language = lk; continue; }
                 }
             }
             catch { }
@@ -190,6 +206,8 @@ namespace VoluHUD
                     if (rawU != null) { bool? b = ParseOnOff(Convert.ToString(rawU, Inv)); if (b.HasValue) res.UpdateCheck = b.Value; }
                     object rawG = k.GetValue("Glass");
                     if (rawG != null) { bool? b = ParseOnOff(Convert.ToString(rawG, Inv)); if (b.HasValue) res.Glass = b.Value; }
+                    object rawL = k.GetValue("Language");
+                    if (rawL != null) { string lk = NormalizeLanguage(Convert.ToString(rawL, Inv)); if (lk != null) res.Language = lk; }
                 }
             }
             catch { }
@@ -199,7 +217,7 @@ namespace VoluHUD
         // True when both stores already hold a complete, valid set of values (so startup does not need to rewrite them).
         public static bool IsComplete()
         {
-            return ReadFile(SettingsFile).Count == 6 && ReadRegistry(RegKey).Count == 6;
+            return ReadFile(SettingsFile).Count == 7 && ReadRegistry(RegKey).Count == 7;
         }
 
         public static AppSettings Load()
@@ -216,23 +234,34 @@ namespace VoluHUD
             s.Curve = file.Curve ?? reg.Curve ?? "windows";
             s.UpdateCheck = file.UpdateCheck ?? reg.UpdateCheck ?? true;
             s.Glass = file.Glass ?? reg.Glass ?? true;
+            s.Language = file.Language ?? reg.Language ?? "auto";
             s.Normalize();
             return s;
         }
 
-        public static void Save(double scale, string position, int step, string curve, bool updateCheck, bool glass)
+        // Saves to both stores; returns true only when both the INI file and the registry mirror were updated.
+        // error describes the first failure (null on success).
+        public static bool Save(double scale, string position, int step, string curve, bool updateCheck, bool glass, string language)
         {
+            string err;
+            return Save(scale, position, step, curve, updateCheck, glass, language, out err);
+        }
+
+        public static bool Save(double scale, string position, int step, string curve, bool updateCheck, bool glass, string language, out string error)
+        {
+            error = null;
             string str = scale.ToString("F2", Inv);
             string pos = position ?? "bottom-center";
             string stepStr = step.ToString(Inv);
             string curveStr = curve ?? "windows";
             string chkStr = updateCheck ? "on" : "off";
             string glassStr = glass ? "on" : "off";
+            string langStr = NormalizeLanguage(language) ?? "auto";
             try
             {
                 Directory.CreateDirectory(Dir);
                 string tmp = SettingsFile + ".tmp";
-                File.WriteAllText(tmp, "Scale=" + str + "\r\nPosition=" + pos + "\r\nStep=" + stepStr + "\r\nCurve=" + curveStr + "\r\nUpdateCheck=" + chkStr + "\r\nGlass=" + glassStr + "\r\n", new UTF8Encoding(false));
+                File.WriteAllText(tmp, "Scale=" + str + "\r\nPosition=" + pos + "\r\nStep=" + stepStr + "\r\nCurve=" + curveStr + "\r\nUpdateCheck=" + chkStr + "\r\nGlass=" + glassStr + "\r\nLanguage=" + langStr + "\r\n", new UTF8Encoding(false));
                 if (File.Exists(SettingsFile))
                 {
                     // atomic replace: no window where settings.ini does not exist
@@ -245,12 +274,13 @@ namespace VoluHUD
                 }
                 else File.Move(tmp, SettingsFile);
             }
-            catch { }
+            catch (Exception ex) { if (error == null) error = "settings file: " + ex.Message; }
             try
             {
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(RegKey))
                 {
-                    if (k != null)
+                    if (k == null) { if (error == null) error = "settings registry: cannot open key"; }
+                    else
                     {
                         k.SetValue("Scale", str, RegistryValueKind.String);
                         k.SetValue("Position", pos, RegistryValueKind.String);
@@ -258,10 +288,12 @@ namespace VoluHUD
                         k.SetValue("Curve", curveStr, RegistryValueKind.String);
                         k.SetValue("UpdateCheck", chkStr, RegistryValueKind.String);
                         k.SetValue("Glass", glassStr, RegistryValueKind.String);
+                        k.SetValue("Language", langStr, RegistryValueKind.String);
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { if (error == null) error = "settings registry: " + ex.Message; }
+            return error == null;
         }
     }
 }

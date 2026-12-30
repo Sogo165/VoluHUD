@@ -1,12 +1,14 @@
-// VoluHUD 2.x - single native .NET Framework executable (media card + volume bar for Windows 10/11).
+// VoluHUD 3.x - single native .NET Framework executable (media card + volume bar + settings/about/uninstaller for Windows 10/11).
 // No PowerShell child process, no embedded/extracted script: the whole app runs in this one process.
-// Command line: --install / --uninstall / --stop / --version / --help; -Lang cs|en; -LogFile <path>.
+// Command line: --install / --uninstall [--quiet] [--purge] / --stop / --settings / --about / --version / --help; -Lang cs|en; -LogFile <path>.
 using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
+using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("VoluHUD")]
@@ -14,8 +16,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("VoluHUD")]
 [assembly: AssemblyCompany("VoluHUD")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 VoluHUD contributors")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion(VoluHUD.Program.Version + ".0")]
+[assembly: AssemblyFileVersion(VoluHUD.Program.Version + ".0")]
 [assembly: ComVisible(false)]
 
 namespace VoluHUD
@@ -66,7 +68,7 @@ namespace VoluHUD
     static class Program
     {
         public const string AppName = "VoluHUD";
-        public const string Version = "2.1.0";
+        public const string Version = "3.0.0";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunValueName = "VoluHUD";
         public const string LegacyRunValueName = "Volume2MediaOsdHelper";
@@ -81,7 +83,7 @@ namespace VoluHUD
                 try
                 {
                     string loc = Assembly.GetExecutingAssembly().Location;
-                    if (!string.IsNullOrEmpty(loc)) return loc;
+                    if (!string.IsNullOrEmpty(loc)) return Path.GetFullPath(loc);
                 }
                 catch { }
                 try { return Process.GetCurrentProcess().MainModule.FileName; } catch { return AppName + ".exe"; }
@@ -92,45 +94,89 @@ namespace VoluHUD
         {
             try { Console.WriteLine(s); } catch { }
         }
+        static void SayErr(string s)
+        {
+            try { Console.Error.WriteLine(s); } catch { }
+        }
+
+        class Options
+        {
+            public string Mode = ""; // "" (run app) | help | version | install | uninstall | stop | settings | about
+            public bool Quiet = false, Purge = false;
+            public string Lang = "", LogFile = "";
+            public string Error = null;
+        }
+
+        static void SetMode(Options o, string mode, string token)
+        {
+            if (o.Error != null) return;
+            if (o.Mode.Length > 0 && o.Mode != mode)
+            {
+                o.Error = "Conflicting options (" + token + ")";
+                return;
+            }
+            o.Mode = mode;
+        }
+
+        static Options ParseArgs(string[] args)
+        {
+            Options o = new Options();
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i] ?? "";
+                string al = a.ToLowerInvariant();
+                if (al == "--help" || al == "-h" || al == "/?" || al == "-?") SetMode(o, "help", a);
+                else if (al == "--version" || al == "-v") SetMode(o, "version", a);
+                else if (al == "--install") SetMode(o, "install", a);
+                else if (al == "--uninstall") SetMode(o, "uninstall", a);
+                else if (al == "--stop") SetMode(o, "stop", a);
+                else if (al == "--settings") SetMode(o, "settings", a);
+                else if (al == "--about") SetMode(o, "about", a);
+                else if (al == "--quiet" || al == "--silent" || al == "/s" || al == "-s") o.Quiet = true;
+                else if (al == "--purge") o.Purge = true;
+                else if (al == "-lang" || al == "--lang" || al == "/lang")
+                {
+                    if (i + 1 >= args.Length) { if (o.Error == null) o.Error = "Missing value for " + a; break; }
+                    o.Lang = args[++i] ?? "";
+                }
+                else if (al == "-logfile" || al == "--logfile" || al == "/logfile")
+                {
+                    if (i + 1 >= args.Length) { if (o.Error == null) o.Error = "Missing value for " + a; break; }
+                    o.LogFile = args[++i] ?? "";
+                }
+                else { if (o.Error == null) o.Error = "Unknown option: " + a; }
+            }
+            if (o.Error == null && (o.Quiet || o.Purge) && o.Mode != "uninstall")
+                o.Error = "--quiet and --purge can only be used with --uninstall";
+            if (o.Error == null && o.Lang.Length > 0 && o.Lang.Trim().ToLowerInvariant() != "auto" && Localization.NormalizeLang(o.Lang) == null)
+                o.Error = "Invalid language: " + o.Lang + " (use cs or en)";
+            if (o.Error == null)
+            {
+                if (Localization.NormalizeLang(o.Lang) != null) o.Lang = Localization.NormalizeLang(o.Lang);
+                else if (o.Lang.Trim().ToLowerInvariant() == "auto") o.Lang = "";
+            }
+            return o;
+        }
 
         // MTA: WinRT IAsyncOperation completions must not depend on an STA message pump; WinRt.Await polls
         // Status on the calling thread, so the app thread has to be MTA (WinForms UI itself works in MTA).
         [MTAThread]
         static int Main(string[] args)
         {
-            string mode = args.Length > 0 ? args[0].ToLowerInvariant() : "";
-
-            if (mode == "--help" || mode == "-h" || mode == "/?" || mode == "-?")
+            Options o = ParseArgs(args);
+            if (o.Error != null)
             {
                 AttachConsole(-1);
-                PrintHelp();
-                return 0;
+                SayErr("VoluHUD: " + o.Error);
+                SayErr("Run \"VoluHUD.exe --help\" for usage.");
+                return 1;
             }
-            if (mode == "--version" || mode == "-v")
-            {
-                AttachConsole(-1);
-                Say(AppName + " " + Version);
-                return 0;
-            }
-            if (mode == "--install")
-            {
-                AttachConsole(-1);
-                return Install();
-            }
-            if (mode == "--uninstall")
-            {
-                AttachConsole(-1);
-                return Uninstall();
-            }
-            if (mode == "--stop")
-            {
-                AttachConsole(-1);
-                StopRunning();
-                Say("VoluHUD stopped.");
-                return 0;
-            }
-
-            return RunApp(args);
+            if (o.Mode == "help") { AttachConsole(-1); PrintHelp(); return 0; }
+            if (o.Mode == "version") { AttachConsole(-1); Say(AppName + " " + Version); return 0; }
+            if (o.Mode == "install") { AttachConsole(-1); return Install(); }
+            if (o.Mode == "uninstall") { AttachConsole(-1); return Uninstall(o.Quiet, o.Purge, o.Lang); }
+            if (o.Mode == "stop") { AttachConsole(-1); return StopCommand(); }
+            return RunApp(o);
         }
 
         static void PrintHelp()
@@ -138,13 +184,19 @@ namespace VoluHUD
             Say(AppName + " " + Version + " - media card + volume bar for Windows");
             Say("");
             Say("Usage:");
-            Say("  VoluHUD.exe               start (single instance, stays in the background)");
-            Say("  VoluHUD.exe --install     add to autostart (HKCU Run), remove legacy helper, start now");
-            Say("  VoluHUD.exe --uninstall   remove from autostart and stop (settings are kept)");
-            Say("  VoluHUD.exe --stop        stop the running instance");
-            Say("  VoluHUD.exe --version     print version");
-            Say("  VoluHUD.exe -Lang cs|en   force UI language (default: follows Windows)");
-            Say("  VoluHUD.exe -LogFile path write a diagnostic log (optional)");
+            Say("  VoluHUD.exe                 start (single instance, stays in the notification area)");
+            Say("  VoluHUD.exe --install       add to autostart, register uninstaller, start now");
+            Say("  VoluHUD.exe --uninstall     show uninstall confirmation, then stop and remove VoluHUD");
+            Say("      --quiet, /S             no confirmation dialog (keeps settings unless --purge)");
+            Say("      --purge                 also delete settings (%APPDATA%\\VoluHUD and HKCU\\Software\\VoluHUD)");
+            Say("  VoluHUD.exe --stop          stop the running instance");
+            Say("  VoluHUD.exe --settings      open Settings (in the running instance, or start with it)");
+            Say("  VoluHUD.exe --about         open About (in the running instance, or start with it)");
+            Say("  VoluHUD.exe --version       print version");
+            Say("  VoluHUD.exe -Lang cs|en     force UI language for this run (default: saved Language setting, else Windows)");
+            Say("  VoluHUD.exe -LogFile path   write a diagnostic log (optional)");
+            Say("");
+            Say("--uninstall exit codes: 0 = uninstalled, 1 = error, 2 = canceled");
         }
 
         static int Install()
@@ -152,15 +204,18 @@ namespace VoluHUD
             try
             {
                 string exe = ExePath;
-                StopRunning();
+                bool stopped = InstanceControl.StopRunning(null, true);
+                if (!stopped) throw new Exception("cannot stop the running VoluHUD instance");
+                string err;
                 if (!Autostart.SetEnabled(true)) throw new Exception("cannot write autostart entry");
+                if (!Uninstaller.Register(exe, out err)) throw new Exception(err ?? "cannot register uninstaller entry");
                 CleanupLegacyHelper();
                 // ShellExecute = detached, so running "VoluHUD.exe --install" from a terminal returns immediately.
                 ProcessStartInfo psi = new ProcessStartInfo(exe, "");
                 psi.UseShellExecute = true;
                 try { psi.WorkingDirectory = Path.GetDirectoryName(exe); } catch { }
                 Process.Start(psi);
-                Say("VoluHUD installed to autostart and started.");
+                Say("VoluHUD installed: autostart enabled, registered in Apps & features, started.");
                 return 0;
             }
             catch (Exception ex)
@@ -170,68 +225,65 @@ namespace VoluHUD
             }
         }
 
-        static int Uninstall()
+        static int Uninstall(bool quiet, bool purge, string langArg)
         {
-            try
+            string exe = ExePath;
+            bool deleteSettings = purge;
+            if (!quiet)
             {
-                StopRunning();
-                Autostart.SetEnabled(false);
-                try
+                // the uninstaller runs without the main app, so be DPI aware here too (crisp dialog, correct placement)
+                try { CardNative.SetProcessDPIAware(); } catch { }
+                AppSettings saved = SettingsStore.Load();
+                string lang = Localization.FromSavedSetting(saved.Language, langArg, Environment.GetEnvironmentVariable("VOLUHUD_LANG"));
+                UninstallForm.ApplyLanguage(lang);
+                UninstallForm form = new UninstallForm();
+                form.PrepareForShow(purge);
+                form.CenterOnScreen(Cursor.Position);
+                bool? choice = null;
+                form.OnCancel = delegate { choice = false; form.Close(); };
+                form.OnConfirm = delegate(bool del) { choice = true; deleteSettings = del; form.Close(); };
+                form.Shown += delegate { InstanceControl.ForceForeground(form); };
+                Application.Run(form);
+                try { form.Dispose(); } catch { }
+                if (choice != true)
                 {
-                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
-                    {
-                        if (k != null) { try { k.DeleteValue(LegacyRunValueName, false); } catch { } }
-                    }
+                    if (!quiet) Say("Uninstall canceled.");
+                    return 2;
                 }
-                catch { }
-                try
-                {
-                    string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
-                    if (Directory.Exists(local)) Directory.Delete(local, true);
-                }
-                catch { }
-                Say("VoluHUD removed from autostart and stopped. Settings in %APPDATA%\\VoluHUD were kept.");
-                return 0;
             }
-            catch (Exception ex)
+            else deleteSettings = purge;
+
+            bool stopped = InstanceControl.StopRunning(exe, true);
+            if (!stopped)
             {
-                Say("Uninstall failed: " + ex.Message);
+                SayErr("Uninstall failed: could not stop the running VoluHUD instance.");
                 return 1;
             }
-        }
-
-        // Stops any running VoluHUD instance (and the legacy Volume2MediaHelper watchdog/helper, if present).
-        // No WMI/PowerShell scanning: just processes with our own image name.
-        static void StopRunning()
-        {
-            Process me = Process.GetCurrentProcess();
-            int self = me.Id;
-            int mySession = -1;
-            try { mySession = me.SessionId; } catch { }
-            string[] names = { AppName, "Volume2MediaHelper" };
-            foreach (string name in names)
+            Uninstaller.RemovalResult r = Uninstaller.Remove(exe, deleteSettings, true);
+            if (!r.Ok)
             {
-                try
-                {
-                    foreach (Process p in Process.GetProcessesByName(name))
-                    {
-                        try
-                        {
-                            if (p.Id == self) continue;
-                            // only our own logon session (another user's VoluHUD must not be killed)
-                            if (mySession >= 0 && p.SessionId != mySession) continue;
-                            p.Kill();
-                        }
-                        catch { }
-                        finally { try { p.Dispose(); } catch { } }
-                    }
-                }
-                catch { }
+                foreach (string e in r.Errors) SayErr("Uninstall error: " + e);
+                if (!quiet) Say("Uninstall failed.");
+                return 1;
             }
-            Thread.Sleep(600);
+            if (!quiet)
+            {
+                if (deleteSettings) Say("VoluHUD was uninstalled and its settings were deleted.");
+                else Say("VoluHUD was uninstalled. Settings in %APPDATA%\\VoluHUD were kept.");
+                Say("The program file is being removed.");
+            }
+            return 0;
         }
 
-        // v1.x extracted its helper script to %LOCALAPPDATA%\VoluHUD\VoluHUD.ps1; v2 no longer needs it.
+        static int StopCommand()
+        {
+            bool ok = InstanceControl.StopRunning(null, true);
+            Say(ok ? "VoluHUD stopped." : "VoluHUD: some processes could not be stopped.");
+            return ok ? 0 : 1;
+        }
+
+        // v1.x extracted its helper script to %LOCALAPPDATA%\VoluHUD\VoluHUD.ps1; v2/v3 no longer need it.
+        // Selective cleanup only: never deletes the folder recursively and never touches legacy Volume2MediaHelper data.
         public static void CleanupLegacyHelper()
         {
             try
@@ -247,39 +299,63 @@ namespace VoluHUD
             catch { }
         }
 
-        static void SplitAppArgs(string[] args, out string lang, out string logFile)
+        static void LogError(string kind, Exception ex)
         {
-            lang = ""; logFile = "";
-            for (int i = 0; i < args.Length; i++)
+            try
             {
-                string a = args[i] ?? "";
-                if (string.Equals(a, "-Lang", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "--lang", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "/lang", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (i + 1 < args.Length) { lang = args[++i]; }
-                }
-                else if (string.Equals(a, "-LogFile", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "--logfile", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "/logfile", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (i + 1 < args.Length) { logFile = args[++i]; }
-                }
+                Directory.CreateDirectory(SettingsStore.Dir);
+                File.AppendAllText(Path.Combine(SettingsStore.Dir, "error.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + kind + "] " + (ex != null ? ex.ToString() : "unknown error") + "\r\n",
+                    new UTF8Encoding(false));
             }
+            catch { }
         }
 
-        static int RunApp(string[] args)
+        static void InstallCrashLog()
         {
-            string lang, logFile;
-            SplitAppArgs(args, out lang, out logFile);
+            try
+            {
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { LogError("ui", e.Exception); };
+                AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { LogError("domain", e.ExceptionObject as Exception); };
+            }
+            catch { }
+        }
 
-            using (Mutex mtx = new Mutex(false, MutexName))
+        static int RunApp(Options o)
+        {
+            string mutexName = MutexName;
+            using (Mutex mtx = new Mutex(false, mutexName))
             {
                 bool got = false;
                 try { got = mtx.WaitOne(2500); } // short grace period while a just-stopped instance is exiting
                 catch (AbandonedMutexException) { got = true; }
-                if (!got) return 0; // already running
+                if (!got)
+                {
+                    // already running: forward window commands to the running instance via named events
+                    if (o.Mode == "settings") { InstanceControl.AllowForegroundFromCaller(); InstanceControl.Signal(InstanceControl.SettingsEventName); }
+                    else if (o.Mode == "about") { InstanceControl.AllowForegroundFromCaller(); InstanceControl.Signal(InstanceControl.AboutEventName); }
+                    return 0;
+                }
                 try
                 {
                     CleanupLegacyHelper();
-                    VoluHudApp app = new VoluHudApp(logFile, lang);
-                    return app.Run();
+                    InstallCrashLog();
+                    VoluHudApp app = new VoluHudApp(o.LogFile, o.Lang, o.Mode);
+                    int rc = app.Run();
+                    if (app.PendingUninstall)
+                    {
+                        Uninstaller.RemovalResult r = Uninstaller.Remove(ExePath, app.PendingUninstallDeleteSettings, true);
+                        if (!r.Ok)
+                        {
+                            string lang = Localization.FromSavedSetting(app.SavedLanguage, o.Lang, Environment.GetEnvironmentVariable("VOLUHUD_LANG"));
+                            string msg = (lang == "cs" ? "VoluHUD se nepoda\u0159ilo zcela odinstalovat:\r\n\r\n" : "VoluHUD could not be fully uninstalled:\r\n\r\n")
+                                + string.Join("\r\n", r.Errors.ToArray());
+                            try { MessageBox.Show(msg, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning); } catch { }
+                        }
+                        return r.Ok ? 0 : 1;
+                    }
+                    return rc;
                 }
                 finally
                 {

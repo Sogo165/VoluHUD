@@ -16,21 +16,27 @@ namespace VoluHUD
     public class VoluHudApp
     {
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-        string logFile = "", langArg = "", uiLang = "en";
+        string logFile = "", langArg = "", uiLang = "en", initialMode = "";
         readonly Stopwatch sw = Stopwatch.StartNew();
         int refresh = 60;
         double frameMs = 1000.0 / 60, lastFrameMs = -1000.0;
         MediaCardForm card;
         SettingsPanelForm panel;
         VolumeBarForm vol;
+        AboutForm about = null;
+        ConfirmForm confirmDlg = null;
+        UninstallForm uninstallDlg = null;
         TrayIcon tray = null;
         bool quitting = false;
-        bool pendingPanelOpen = false;
+        bool settingsShown = false;
         volatile string pendingBalloonTitle = "", pendingBalloonText = "";
         bool autoUpdateNotified = false;
-        string txtTrayShow = "Show HUD", txtTraySettings = "Settings…", txtTrayStartup = "Start with Windows",
+        string txtTrayShow = "Show HUD", txtTraySettings = "Settings…", txtTrayAbout = "About…", txtTrayStartup = "Start with Windows",
             txtTrayUpdates = "Check for updates", txtExit = "Exit";
         string txtUpToDate = "You are up to date ({0}).", txtUpdAvailable = "Update available: {0}.", txtUpdFailed = "Update check failed: {0}.";
+        EventWaitHandle ipcExit = null, ipcSettings = null, ipcAbout = null;
+        bool pendingUninstall = false, pendingUninstallDeleteSettings = false;
+        string savedLanguage = "auto";
         GlobalSystemMediaTransportControlsSessionManager mgr = null;
         GlobalSystemMediaTransportControlsSession activeSession = null;
         int mediaErrors = 0;
@@ -57,7 +63,6 @@ namespace VoluHUD
         double lastProgressPaint = 0, lastRefresh = 0;
         long tickAll = 0;
         double quick1 = 0, quick2 = 0;
-        bool panelShown = false;
         double scale = 1.0;
         string positionKey = "bottom-center";
         int positionIdx = 4;
@@ -87,18 +92,24 @@ namespace VoluHUD
 
         bool volGlass = true; // glass appearance (false = plain translucent surface)
 
-        // one-time update check (notify only)
+        // update check (notify only; one coordinator + one atomic result)
         bool volUpdateCheck = true;
-        bool updateStarted = false;
-        volatile bool updateAvailable = false;
-        volatile string updateTag = "", updateUrl = "";
+        string volLanguage = "auto"; // auto | cs | en (persisted setting)
+        readonly UpdateService updateSvc = new UpdateService();
+        UpdateResult lastUpdateSnap = null;
+        int balloonMode = 0; // 0 none, 1 auto (balloon only when an update is found), 2 tray manual (balloon always)
 
         Dictionary<string, string> aumidCache = new Dictionary<string, string>();
 
-        public VoluHudApp(string logFile, string lang)
+        public bool PendingUninstall { get { return pendingUninstall; } }
+        public bool PendingUninstallDeleteSettings { get { return pendingUninstallDeleteSettings; } }
+        public string SavedLanguage { get { return savedLanguage; } }
+
+        public VoluHudApp(string logFile, string lang, string initialMode)
         {
             this.logFile = logFile ?? "";
             this.langArg = lang ?? "";
+            this.initialMode = initialMode ?? "";
         }
 
         public void Log(string m)
@@ -115,51 +126,33 @@ namespace VoluHUD
 
         // ---------- language ----------
 
-        void ApplyLanguage()
+        // Applies localized strings to every window / tray item and re-renders whatever is alive.
+        void ApplyLanguage(string lang)
         {
-            string l = (langArg ?? "").Trim().ToLowerInvariant();
-            if (l.Length == 0) l = (Environment.GetEnvironmentVariable("VOLUHUD_LANG") ?? "").Trim().ToLowerInvariant();
-            if (l != "cs" && l != "en") l = CultureInfo.InstalledUICulture.TwoLetterISOLanguageName == "cs" ? "cs" : "en";
-            uiLang = l;
-            if (uiLang == "cs")
+            uiLang = (lang == "cs") ? "cs" : "en";
+            bool cs = uiLang == "cs";
+            MediaCardForm.NoMediaText = cs ? "Nic se nep\u0159ehr\u00E1v\u00E1" : "Nothing playing";
+            SettingsPanelForm.ApplyLanguage(uiLang);
+            AboutForm.ApplyLanguage(uiLang);
+            UninstallForm.ApplyLanguage(uiLang);
+            ConfirmForm.ApplyLanguage(uiLang);
+            if (cs)
             {
-                MediaCardForm.NoMediaText = "Nic se nepřehrává";
-                SettingsPanelForm.PosNames = new string[] { "vlevo nahoře", "vpravo nahoře", "vpravo dole", "vlevo dole", "uprostřed dole", "uprostřed nahoře" };
-                SettingsPanelForm.LabelSize = "Velikost";
-                SettingsPanelForm.LabelPosition = "Poloha";
-                SettingsPanelForm.LabelStep = "Krok";
-                SettingsPanelForm.LabelCurve = "Křivka";
-                SettingsPanelForm.LabelGlass = "Sklo";
-                SettingsPanelForm.LabelStart = "Start";
-                SettingsPanelForm.LabelUpdates = "Aktualizace";
-                SettingsPanelForm.ToggleOn = "Zapnuto";
-                SettingsPanelForm.ToggleOff = "Vypnuto";
-                SettingsPanelForm.CurveNames = new string[] { "Windows", "dB" };
                 txtTrayShow = "Zobrazit HUD";
-                txtTraySettings = "Nastavení…";
+                txtTraySettings = "Nastaven\u00ED\u2026";
+                txtTrayAbout = "O aplikaci\u2026";
                 txtTrayStartup = "Start s Windows";
                 txtTrayUpdates = "Zkontrolovat aktualizace";
-                txtExit = "Ukončit";
-                txtUpToDate = "Máte nejnovější verzi ({0}).";
+                txtExit = "Ukon\u010Dit";
+                txtUpToDate = "M\u00E1te nejnov\u011Bj\u0161\u00ED verzi ({0}).";
                 txtUpdAvailable = "K dispozici je aktualizace {0}.";
-                txtUpdFailed = "Kontrola aktualizací selhala: {0}";
+                txtUpdFailed = "Kontrola aktualizac\u00ED selhala: {0}";
             }
             else
             {
-                MediaCardForm.NoMediaText = "Nothing playing";
-                SettingsPanelForm.PosNames = new string[] { "top left", "top right", "bottom right", "bottom left", "bottom center", "top center" };
-                SettingsPanelForm.LabelSize = "Size";
-                SettingsPanelForm.LabelPosition = "Position";
-                SettingsPanelForm.LabelStep = "Step";
-                SettingsPanelForm.LabelCurve = "Curve";
-                SettingsPanelForm.LabelGlass = "Glass";
-                SettingsPanelForm.LabelStart = "Startup";
-                SettingsPanelForm.LabelUpdates = "Updates";
-                SettingsPanelForm.ToggleOn = "On";
-                SettingsPanelForm.ToggleOff = "Off";
-                SettingsPanelForm.CurveNames = new string[] { "Windows", "dB" };
                 txtTrayShow = "Show HUD";
-                txtTraySettings = "Settings…";
+                txtTraySettings = "Settings\u2026";
+                txtTrayAbout = "About\u2026";
                 txtTrayStartup = "Start with Windows";
                 txtTrayUpdates = "Check for updates";
                 txtExit = "Exit";
@@ -167,6 +160,18 @@ namespace VoluHUD
                 txtUpdAvailable = "Update available: {0}.";
                 txtUpdFailed = "Update check failed: {0}";
             }
+            if (tray != null) tray.SetTexts(txtTrayShow, txtTraySettings, txtTrayAbout, txtTrayStartup, txtTrayUpdates, txtExit, Program.AppName + " " + Program.Version);
+            if (panel != null)
+            {
+                panel.SetTitle(Program.AppName + " " + SettingsPanelForm.TitleText);
+                panel.SetLanguage(volLanguage, uiLang);
+                panel.Render();
+            }
+            try { if (about != null) about.Render(); } catch { }
+            try { if (confirmDlg != null) confirmDlg.Render(); } catch { }
+            try { if (uninstallDlg != null) uninstallDlg.Render(); } catch { }
+            try { if (card != null) card.Render(); } catch { }
+            try { if (vol != null) vol.Render(); } catch { }
         }
 
         // ---------- volume curve ----------
@@ -223,20 +228,25 @@ namespace VoluHUD
             volCurve = s.Curve;
             volUpdateCheck = s.UpdateCheck;
             volGlass = s.Glass;
+            volLanguage = SettingsStore.NormalizeLanguage(s.Language) ?? "auto";
+            savedLanguage = volLanguage;
             if (!SettingsPanelForm.IsValidStep(volStep)) volStep = 2;
             string ck = SettingsStore.NormalizeCurve(volCurve);
             volCurve = ck ?? "windows";
             positionIdx = SettingsPanelForm.KeyToIndex(positionKey);
             if (positionIdx < 0) { positionIdx = 4; positionKey = "bottom-center"; }
         }
-        void SaveSettings()
+        bool SaveSettings()
         {
-            SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volGlass);
+            string err;
+            bool ok = SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volGlass, volLanguage, out err);
+            if (!ok) Log("settings save failed: " + err);
+            if (panel != null) panel.SetSaveFailed(!ok);
+            return ok;
         }
-        void ApplySettingsToForms()
+        void SyncPanelValues()
         {
-            Glass.Enabled = volGlass;
-            card.SetScale(scale);
+            if (panel == null) return;
             panel.SetScale(scale);
             panel.SetPos(positionIdx);
             panel.SetStep(volStep);
@@ -244,20 +254,39 @@ namespace VoluHUD
             panel.SetGlass(volGlass);
             panel.SetStartup(Autostart.IsEnabled());
             panel.SetUpdateCheck(volUpdateCheck);
+            panel.SetLanguage(volLanguage, uiLang);
+            UpdateResult s = updateSvc.Current;
+            panel.SetUpdate(s.Status == UpdateStatus.Available, s.Tag);
+        }
+        void ApplySettingsToForms()
+        {
+            Glass.Enabled = volGlass;
+            card.HudAtTop = positionKey.StartsWith("top-", StringComparison.Ordinal);
+            card.SetScale(scale);
+            SyncPanelValues();
             vol.SetScale(scale);
             vol.DbMode = (volCurve == "db");
+            ApplyUpdateToAbout();
         }
 
         // ---------- main ----------
 
         public int Run()
         {
+            int rc = 1;
             try
             {
-                ApplyLanguage();
+                // named events from a second process (--settings / --about / --stop / --install / --uninstall)
+                try { ipcExit = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceControl.ExitEventName); } catch { }
+                try { ipcSettings = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceControl.SettingsEventName); } catch { }
+                try { ipcAbout = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceControl.AboutEventName); } catch { }
+
                 CardNative.SetProcessDPIAware();
                 CardNative.timeBeginPeriod(1);
                 try { ServicePointManagerSecurity(); } catch { }
+                // settings first: the saved Language setting must be known before any UI text is applied
+                LoadSettings();
+                ApplyLanguage(Localization.FromSavedSetting(savedLanguage, langArg, Environment.GetEnvironmentVariable("VOLUHUD_LANG")));
                 refresh = DisplayInfo.PrimaryRefreshRate();
                 frameMs = 1000.0 / refresh;
                 try { mgr = WinRt.Await(GlobalSystemMediaTransportControlsSessionManager.RequestAsync(), 1000); }
@@ -270,18 +299,26 @@ namespace VoluHUD
                 vol = new VolumeBarForm();
                 card.ShowInTaskbar = false;
 
-                LoadSettings();
                 ApplySettingsToForms();
                 // first start / migration / incomplete stores: write normalized values to both stores.
-                // When both already hold all six values, leave them untouched (no rewriting on every start).
-                if (!SettingsStore.IsComplete()) SaveSettings();
-                Log(string.Format(Inv, "settings: scale={0}, position={1}, step={2}%, curve={3}, lang={4}, startup={5}, updatecheck={6}, glass={7}",
-                    (scale * 100.0).ToString("0", Inv) + "%", positionKey, volStep, volCurve, uiLang,
+                // When both already hold all seven values, leave them untouched (no rewriting on every start).
+                if (!SettingsStore.IsComplete())
+                {
+                    string serr;
+                    if (!SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volGlass, volLanguage, out serr))
+                        Log("settings migration save failed: " + serr);
+                }
+                try { Uninstaller.RefreshIfOwned(Program.ExePath); } catch { }
+                Log(string.Format(Inv, "settings: scale={0}, position={1}, step={2}%, curve={3}, lang={4} (saved={5}), startup={6}, updatecheck={7}, glass={8}",
+                    (scale * 100.0).ToString("0", Inv) + "%", positionKey, volStep, volCurve, uiLang, savedLanguage,
                     Autostart.IsEnabled() ? "on" : "off", volUpdateCheck ? "on" : "off", volGlass ? "on" : "off"));
 
                 WireEvents();
                 SetupTray();
                 SetupUpdateCheck();
+
+                if (initialMode == "settings") OpenSettings();
+                else if (initialMode == "about") ShowAbout();
 
                 UpdateMediaState();
                 lastFrameMs = sw.Elapsed.TotalMilliseconds;
@@ -303,20 +340,36 @@ namespace VoluHUD
                     if (cardShown || fadeMode != 0) Thread.Sleep(1); else Thread.Sleep(10);
                 }
                 Log("exit requested");
-                try { HideSettingsPanel(); } catch { }
-                try { if (tray != null) tray.Dispose(); } catch { }
-                try { MediaKeys.Uninstall(); } catch { }
-                try { card.Close(); } catch { }
-                try { vol.Close(); } catch { }
-                try { panel.Close(); } catch { }
-                return 0;
+                rc = 0;
             }
             catch (Exception ex)
             {
                 Log("fatal: " + ex);
-                try { if (tray != null) tray.Dispose(); } catch { }
-                return 1;
+                rc = 1;
             }
+            finally
+            {
+                Shutdown();
+            }
+            return rc;
+        }
+
+        // Single cleanup path for normal exit, fatal errors and the in-app uninstaller.
+        void Shutdown()
+        {
+            try { if (uninstallDlg != null) { uninstallDlg.Hide(); uninstallDlg.Dispose(); uninstallDlg = null; } } catch { }
+            try { if (confirmDlg != null) { confirmDlg.Hide(); confirmDlg.Dispose(); confirmDlg = null; } } catch { }
+            try { if (about != null) { about.Hide(); about.Dispose(); about = null; } } catch { }
+            try { if (panel != null) { panel.Hide(); panel.Dispose(); panel = null; } } catch { }
+            try { if (tray != null) { tray.Dispose(); tray = null; } } catch { }
+            try { MediaKeys.Uninstall(); } catch { }
+            try { if (card != null) { card.Hide(); card.Dispose(); card = null; } } catch { }
+            try { if (vol != null) { vol.Hide(); vol.Dispose(); vol = null; } } catch { }
+            try { CardNative.timeEndPeriod(1); } catch { }
+            try { if (ipcExit != null) { ipcExit.Dispose(); ipcExit = null; } } catch { }
+            try { if (ipcSettings != null) { ipcSettings.Dispose(); ipcSettings = null; } } catch { }
+            try { if (ipcAbout != null) { ipcAbout.Dispose(); ipcAbout = null; } } catch { }
+            try { mgr = null; } catch { }
         }
 
         // ---------- tray icon ----------
@@ -325,15 +378,17 @@ namespace VoluHUD
         {
             try
             {
-                tray = new TrayIcon(txtTrayShow, txtTraySettings, txtTrayStartup, txtTrayUpdates, txtExit,
+                tray = new TrayIcon();
+                tray.SetTexts(txtTrayShow, txtTraySettings, txtTrayAbout, txtTrayStartup, txtTrayUpdates, txtExit,
                     Program.AppName + " " + Program.Version);
                 tray.QueryStartup = delegate { return Autostart.IsEnabled(); };
                 tray.SetStartup(Autostart.IsEnabled());
-                tray.OnShow = delegate { ShowHudFromTray(false); };
-                tray.OnSettings = delegate { ShowHudFromTray(true); };
+                tray.OnShow = delegate { ShowHudFromTray(); };
+                tray.OnSettings = delegate { OpenSettings(); };
+                tray.OnAbout = delegate { ShowAbout(); };
                 tray.OnStartupToggle = delegate { ToggleStartupFromTray(); };
                 tray.OnCheckUpdates = delegate { CheckUpdatesFromTray(); };
-                tray.OnUpdateClick = delegate { if (updateAvailable) OpenUpdatePage(); };
+                tray.OnUpdateClick = delegate { OpenUpdatePage(); };
                 tray.OnExit = delegate
                 {
                     Log("tray -> exit");
@@ -343,20 +398,15 @@ namespace VoluHUD
             catch (Exception ex) { Log("tray error: " + ex.Message); }
         }
 
-        void ShowHudFromTray(bool withPanel)
+        void ShowHudFromTray()
         {
             try
             {
                 double now = sw.Elapsed.TotalMilliseconds;
                 dismissed = false;
                 forceUntil = now + 3500.0;
-                if (withPanel)
-                {
-                    if (collapsed) { collapsed = false; try { card.SetCollapsed(false); } catch { } }
-                    pendingPanelOpen = true;
-                }
                 RequestQuickRefresh();
-                Log("tray -> " + (withPanel ? "settings" : "show hud"));
+                Log("tray -> show hud");
             }
             catch (Exception ex) { Log("tray show error: " + ex.Message); }
         }
@@ -381,73 +431,226 @@ namespace VoluHUD
             pendingBalloonText = text ?? "";
         }
 
-        // Manual "Check for updates" from the tray menu: runs regardless of the UpdateCheck setting and reports via balloon.
-        void CheckUpdatesFromTray()
-        {
-            Log("update check -> manual");
-            Thread t = new Thread(delegate()
-            {
-                try
-                {
-                    string tag, url, err;
-                    bool avail = UpdateChecker.Check(Program.Version, out tag, out url, out err);
-                    if (err != null)
-                    {
-                        Log("update check failed: " + err);
-                        QueueBalloon(Program.AppName, string.Format(Inv, txtUpdFailed, err));
-                        return;
-                    }
-                    if (avail)
-                    {
-                        updateTag = tag;
-                        updateUrl = url;
-                        updateAvailable = true;
-                        Log("update available: " + tag + " (" + url + ")");
-                        QueueBalloon(Program.AppName, string.Format(Inv, txtUpdAvailable, tag));
-                    }
-                    else
-                    {
-                        Log("update check: up to date (" + Program.Version + ")");
-                        QueueBalloon(Program.AppName, string.Format(Inv, txtUpToDate, Program.Version));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log("update check error: " + ex.Message);
-                    QueueBalloon(Program.AppName, string.Format(Inv, txtUpdFailed, ex.Message));
-                }
-            });
-            t.IsBackground = true;
-            t.Name = "VoluHUD manual update check";
-            t.Start();
-        }
+        // ---------- settings window ----------
 
-        void OpenSettingsPanel()
+        void OpenSettings()
         {
-            if (panelShown || !cardShown || collapsed) return;
             try
             {
-                panel.SetScale(scale);
-                panel.SetPos(positionIdx);
-                panel.SetStep(volStep);
-                panel.SetCurve(SettingsPanelForm.CurveToIndex(volCurve));
-                panel.SetStartup(Autostart.IsEnabled());
-                panel.SetUpdateCheck(volUpdateCheck);
-                panel.SetUpdate(updateAvailable, updateTag);
+                if (settingsShown)
+                {
+                    if (!panel.Visible) panel.Show();
+                    InstanceControl.ForceForeground(panel);
+                    panel.Render();
+                    return;
+                }
+                if (collapsed)
+                {
+                    collapsed = false;
+                    try { card.SetCollapsed(false); } catch { }
+                    try { card.Render(); } catch { }
+                }
+                dismissed = false;
+                settingsShown = true;
+                SyncPanelValues();
                 panel.ResetHover();
-                panelShown = true;
+                bool hudAtTop = positionKey.StartsWith("top-", StringComparison.Ordinal);
+                panel.PlaceForHud(Screen.FromPoint(Cursor.Position).WorkingArea, hudAtTop);
                 card.SettingsMode = true;
-                card.UpdateAvailable = updateAvailable;
-                card.Render();
-                int[] pp = GetPanelPos();
-                panel.Location = new Point(pp[0], pp[1]);
+                try { card.Render(); } catch { }
                 panel.Show();
                 panel.Render();
-                panel.TopMost = false; panel.TopMost = true;
-                CardNative.AssertTopMost(panel.Handle);
-                Log("settings panel shown");
+                InstanceControl.ForceForeground(panel);
+                RequestQuickRefresh();
+                Log("settings window shown at " + panel.Left + "," + panel.Top);
             }
-            catch (Exception ex) { Log("settings panel error: " + ex.Message); }
+            catch (Exception ex) { Log("settings window error: " + ex.Message); }
+        }
+
+        void CloseSettings()
+        {
+            if (!settingsShown) return;
+            HideDialogs();
+            settingsShown = false;
+            try { panel.Hide(); } catch { }
+            try { card.SettingsMode = false; card.Render(); } catch { }
+            Log("settings window closed");
+        }
+
+        // Hides About / Reset confirmation / Uninstall dialogs without firing their callbacks.
+        void HideDialogs()
+        {
+            try { if (about != null && about.Visible) about.Hide(); } catch { }
+            try { if (confirmDlg != null && confirmDlg.Visible) confirmDlg.Hide(); } catch { }
+            try { if (uninstallDlg != null && uninstallDlg.Visible) uninstallDlg.Hide(); } catch { }
+        }
+
+        Point DialogAnchor()
+        {
+            if (settingsShown && panel != null && panel.Visible)
+                return new Point(panel.Left + panel.Width / 2, panel.Top + panel.Height / 2);
+            return Cursor.Position;
+        }
+
+        // When the HUD position flips to the other half of the screen (position buttons / Reset), move the
+        // Settings window to the opposite half too so the live HUD preview never covers the window.
+        void KeepSettingsOppositeHud()
+        {
+            try
+            {
+                if (!settingsShown || panel == null || !panel.Visible) return;
+                bool hudAtTop = positionKey.StartsWith("top-", StringComparison.Ordinal);
+                panel.PlaceForHud(Screen.FromRectangle(panel.Bounds).WorkingArea, hudAtTop);
+            }
+            catch { }
+        }
+
+        // Keeps the active Settings window / dialog in the foreground when the topmost HUD card or volume bar
+        // re-appears (toggling their TopMost flag can hand them the foreground).
+        void RestoreForeground()
+        {
+            try
+            {
+                if (about != null && about.Visible) { InstanceControl.ForceForeground(about); return; }
+                if (confirmDlg != null && confirmDlg.Visible) { InstanceControl.ForceForeground(confirmDlg); return; }
+                if (uninstallDlg != null && uninstallDlg.Visible) { InstanceControl.ForceForeground(uninstallDlg); return; }
+                if (settingsShown && panel != null && panel.Visible) InstanceControl.ForceForeground(panel);
+            }
+            catch { }
+        }
+
+        void ShowAbout()
+        {
+            try
+            {
+                if (about == null)
+                {
+                    about = new AboutForm();
+                    about.OnClose = delegate { HideAbout(); };
+                    about.OnOpenRepo = delegate { OpenUrl(UpdateChecker.RepoUrl); };
+                    about.OnOpenReleases = delegate { OpenUrl(UpdateChecker.RepoUrl + "/releases"); };
+                    about.OnCheckUpdates = delegate { CheckUpdatesFromAbout(); };
+                    about.OnOpenUpdate = delegate { OpenUpdatePage(); };
+                }
+                ApplyUpdateToAbout();
+                about.CenterOnScreen(DialogAnchor());
+                if (settingsShown) { try { about.Owner = panel; } catch { } }
+                about.Show();
+                about.Render();
+                InstanceControl.ForceForeground(about);
+                Log("about window shown");
+            }
+            catch (Exception ex) { Log("about window error: " + ex.Message); }
+        }
+
+        void HideAbout()
+        {
+            if (about == null) return;
+            try { about.Hide(); } catch { }
+            if (settingsShown) InstanceControl.ForceForeground(panel);
+            Log("about window closed");
+        }
+
+        void ShowResetConfirm()
+        {
+            try
+            {
+                if (confirmDlg == null)
+                {
+                    confirmDlg = new ConfirmForm();
+                    confirmDlg.OnCancel = delegate { HideConfirm(); };
+                    confirmDlg.OnConfirm = delegate { HideConfirm(); ResetAllSettings(); };
+                }
+                confirmDlg.CenterOnScreen(DialogAnchor());
+                if (settingsShown) { try { confirmDlg.Owner = panel; } catch { } }
+                confirmDlg.Show();
+                confirmDlg.Render();
+                InstanceControl.ForceForeground(confirmDlg);
+                Log("reset confirm shown");
+            }
+            catch (Exception ex) { Log("reset dialog error: " + ex.Message); }
+        }
+
+        void HideConfirm()
+        {
+            if (confirmDlg == null) return;
+            try { confirmDlg.Hide(); } catch { }
+            if (settingsShown) InstanceControl.ForceForeground(panel);
+        }
+
+        void ResetAllSettings()
+        {
+            try
+            {
+                scale = 1.0;
+                positionKey = "bottom-center"; positionIdx = 4;
+                volStep = 2; volCurve = "windows";
+                volUpdateCheck = true; volGlass = true;
+                volLanguage = "auto"; savedLanguage = "auto";
+                // autostart (HKCU Run entry) is system state, not a setting: left untouched
+                ApplyLanguage(Localization.AutoLang());
+                ApplySettingsToForms();
+                panel.ResetHover();
+                SaveSettings();
+                KeepSettingsOppositeHud();
+                RequestQuickRefresh();
+                Log("settings reset to defaults");
+                if (volUpdateCheck) StartAutoUpdateCheck();
+            }
+            catch (Exception ex) { Log("reset error: " + ex.Message); }
+        }
+
+        void OpenSettingsFolder()
+        {
+            try
+            {
+                Directory.CreateDirectory(SettingsStore.Dir);
+                ProcessStartInfo psi = new ProcessStartInfo("explorer.exe", "\"" + SettingsStore.Dir + "\"");
+                psi.UseShellExecute = true;
+                Process.Start(psi);
+                Log("open settings folder -> " + SettingsStore.Dir);
+            }
+            catch (Exception ex) { Log("open folder error: " + ex.Message); }
+        }
+
+        void ShowUninstallDialog()
+        {
+            try
+            {
+                if (pendingUninstall) return;
+                if (uninstallDlg == null)
+                {
+                    uninstallDlg = new UninstallForm();
+                    uninstallDlg.OnCancel = delegate { HideUninstallDialog(); };
+                    uninstallDlg.OnConfirm = delegate(bool del) { OnUninstallConfirmed(del); };
+                }
+                uninstallDlg.PrepareForShow(false);
+                uninstallDlg.CenterOnScreen(DialogAnchor());
+                if (settingsShown) { try { uninstallDlg.Owner = panel; } catch { } }
+                uninstallDlg.Show();
+                uninstallDlg.Render();
+                InstanceControl.ForceForeground(uninstallDlg);
+                Log("uninstall dialog shown");
+            }
+            catch (Exception ex) { Log("uninstall dialog error: " + ex.Message); }
+        }
+
+        void HideUninstallDialog()
+        {
+            if (uninstallDlg == null) return;
+            try { uninstallDlg.Hide(); } catch { }
+            if (settingsShown) InstanceControl.ForceForeground(panel);
+            Log("uninstall canceled");
+        }
+
+        void OnUninstallConfirmed(bool deleteSettings)
+        {
+            if (pendingUninstall) return;
+            pendingUninstall = true;
+            pendingUninstallDeleteSettings = deleteSettings;
+            Log("uninstall confirmed (deleteSettings=" + (deleteSettings ? "True" : "False") + ")");
+            try { if (uninstallDlg != null) uninstallDlg.Hide(); } catch { }
+            quitting = true;
         }
 
         static void ServicePointManagerSecurity()
@@ -455,59 +658,108 @@ namespace VoluHUD
             try { System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; } catch { }
         }
 
-        // ---------- update check ----------
+        // ---------- update check (single coordinator) ----------
 
         void SetupUpdateCheck()
         {
-            if (volUpdateCheck) StartUpdateCheck();
+            if (volUpdateCheck) StartAutoUpdateCheck();
         }
 
-        void StartUpdateCheck()
+        void StartAutoUpdateCheck()
         {
-            if (updateStarted || !volUpdateCheck) return;
-            updateStarted = true;
-            Thread t = new Thread(delegate()
+            if (!volUpdateCheck) return;
+            if (updateSvc.Busy) return;
+            UpdateStatus st = updateSvc.Current.Status;
+            if (st == UpdateStatus.UpToDate || st == UpdateStatus.Available) return; // already checked successfully in this run
+            if (StartUpdateCheck(2500, true, 1)) Log("update check -> auto scheduled");
+        }
+
+        // Runs regardless of the UpdateCheck setting (that preference only controls the automatic startup check).
+        // balloon: 0 = none (About window shows the live status), 1 = auto, 2 = tray manual check.
+        bool StartUpdateCheck(int delayMs, bool automatic, int balloon)
+        {
+            Func<bool> shouldRun = null;
+            if (automatic) shouldRun = delegate { return volUpdateCheck; };
+            bool started = updateSvc.CheckAsync(Program.Version, delayMs, shouldRun, null);
+            if (started) { balloonMode = balloon; lastUpdateSnap = null; }
+            else Log("update check -> already in progress");
+            return started;
+        }
+
+        // Manual "Check for updates" from the tray menu: reports via balloon.
+        void CheckUpdatesFromTray()
+        {
+            if (StartUpdateCheck(0, false, 2)) Log("update check -> manual (tray)");
+        }
+        // Manual check from the About window: the window itself shows the status, so no balloon.
+        void CheckUpdatesFromAbout()
+        {
+            if (StartUpdateCheck(0, false, 0)) Log("update check -> manual (about)");
+        }
+
+        void ApplyUpdateToAbout()
+        {
+            if (about == null) return;
+            UpdateResult s = updateSvc.Current;
+            about.SetUpdateState((int)s.Status, s.Tag, s.Error);
+        }
+
+        // Called on the UI loop whenever the coordinator publishes a new snapshot.
+        void OnUpdateChanged(UpdateResult snap)
+        {
+            try
             {
-                try
+                if (card != null) card.UpdateAvailable = (snap.Status == UpdateStatus.Available);
+                if (panel != null) panel.SetUpdate(snap.Status == UpdateStatus.Available, snap.Tag);
+                ApplyUpdateToAbout();
+                if (snap.Status == UpdateStatus.Checking) { Log("update check -> checking"); return; }
+                if (snap.Status == UpdateStatus.NotChecked) { Log("update check -> canceled"); balloonMode = 0; return; }
+                if (snap.Status == UpdateStatus.Failed)
                 {
-                    Thread.Sleep(2500);
-                    if (!volUpdateCheck) return;
-                    string tag, url, err;
-                    bool avail = UpdateChecker.Check(Program.Version, out tag, out url, out err);
-                    if (err != null) { Log("update check failed: " + err); return; }
-                    if (avail)
+                    Log("update check failed: " + snap.Error);
+                    if (balloonMode == 2) QueueBalloon(Program.AppName, string.Format(Inv, txtUpdFailed, snap.Error));
+                }
+                else if (snap.Status == UpdateStatus.Available)
+                {
+                    Log("update available: " + snap.Tag + " (" + snap.Url + ")");
+                    if (balloonMode == 1)
                     {
-                        updateTag = tag;
-                        updateUrl = url;
-                        updateAvailable = true;
-                        Log("update available: " + tag + " (" + url + ")");
                         if (!autoUpdateNotified)
                         {
                             autoUpdateNotified = true;
-                            QueueBalloon(Program.AppName, string.Format(Inv, txtUpdAvailable, tag));
+                            QueueBalloon(Program.AppName, string.Format(Inv, txtUpdAvailable, snap.Tag));
                         }
                     }
-                    else Log("update check: up to date (" + Program.Version + ")");
+                    else if (balloonMode == 2) QueueBalloon(Program.AppName, string.Format(Inv, txtUpdAvailable, snap.Tag));
                 }
-                catch (Exception ex) { Log("update check error: " + ex.Message); }
-            });
-            t.IsBackground = true;
-            t.Name = "VoluHUD update check";
-            t.Start();
+                else if (snap.Status == UpdateStatus.UpToDate)
+                {
+                    Log("update check: up to date (" + Program.Version + ")");
+                    if (balloonMode == 2) QueueBalloon(Program.AppName, string.Format(Inv, txtUpToDate, Program.Version));
+                }
+                balloonMode = 0;
+            }
+            catch (Exception ex) { Log("update state error: " + ex.Message); }
         }
 
         void OpenUpdatePage()
         {
+            UpdateResult s = updateSvc.Current;
+            if (s.Status == UpdateStatus.Available) OpenUrl(s.Url);
+        }
+
+        void OpenUrl(string url)
+        {
             try
             {
-                string url = updateUrl;
-                if (string.IsNullOrEmpty(url) || !url.StartsWith("https://github.com/Sogo165/VoluHUD/releases/", StringComparison.OrdinalIgnoreCase)) return;
+                if (string.IsNullOrEmpty(url)) return;
+                if (!url.StartsWith("https://github.com/Sogo165/VoluHUD", StringComparison.OrdinalIgnoreCase)) return;
                 ProcessStartInfo psi = new ProcessStartInfo(url);
                 psi.UseShellExecute = true;
                 Process.Start(psi);
-                Log("open update -> " + url);
+                Log("open url -> " + url);
             }
-            catch (Exception ex) { Log("open update error: " + ex.Message); }
+            catch (Exception ex) { Log("open url error: " + ex.Message); }
         }
 
         // ---------- callbacks ----------
@@ -631,8 +883,6 @@ namespace VoluHUD
             {
                 try
                 {
-                    HideSettingsPanel();
-                    pendingPanelOpen = false;
                     if (cardShown && fadeMode != 3)
                     {
                         fadeFrom = opacity;
@@ -644,24 +894,29 @@ namespace VoluHUD
                 }
                 catch { }
             };
+            // gear button: open or bring the Settings window to the front (never a hidden toggle)
             card.OnSettingsToggle = delegate
             {
-                try
-                {
-                    if (!cardShown || collapsed) return;
-                    if (panelShown) { HideSettingsPanel(); Log("settings panel hidden"); }
-                    else OpenSettingsPanel();
-                }
+                try { OpenSettings(); }
                 catch { }
             };
             panel.OnScaleChanged = delegate(double s)
             {
                 try
                 {
+                    // live preview while dragging; the value is persisted on commit (slider release / arrow key)
                     scale = s;
                     card.SetScale(s);
                     vol.SetScale(s);
                     hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
+                }
+                catch { }
+            };
+            panel.OnScaleCommit = delegate(double s)
+            {
+                try
+                {
+                    scale = s;
                     SaveSettings();
                     Log("scale -> " + (s * 100.0).ToString("0", Inv) + "%");
                 }
@@ -674,9 +929,11 @@ namespace VoluHUD
                     if (i < 0 || i >= SettingsPanelForm.PosKeys.Length) return;
                     positionIdx = i;
                     positionKey = SettingsPanelForm.PosKeys[i];
+                    card.HudAtTop = positionKey.StartsWith("top-", StringComparison.Ordinal);
+                    try { card.Render(); } catch { }
                     hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
-                    try { panel.ResetHover(); } catch { }
                     SaveSettings();
+                    KeepSettingsOppositeHud();
                     Log("position -> " + positionKey + " (" + SettingsPanelForm.PosNames[i] + ")");
                 }
                 catch { }
@@ -688,7 +945,6 @@ namespace VoluHUD
                     if (!SettingsPanelForm.IsValidStep(pct)) return;
                     volStep = pct;
                     hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
-                    try { panel.ResetHover(); } catch { }
                     SaveSettings();
                     Log("volume step -> " + pct + "%");
                 }
@@ -702,7 +958,6 @@ namespace VoluHUD
                     volCurve = SettingsPanelForm.CurveKeys[i];
                     vol.DbMode = (volCurve == "db");
                     hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
-                    try { panel.ResetHover(); } catch { }
                     SaveSettings();
                     double lvNow = volLevel < 0.0 ? 0.0 : volLevel;
                     double pNow = PositionFromScalar(lvNow);
@@ -719,10 +974,12 @@ namespace VoluHUD
                     volGlass = on;
                     Glass.Enabled = on;
                     hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
-                    try { panel.ResetHover(); } catch { }
                     try { card.Render(); } catch { }
                     try { vol.Render(); } catch { }
                     try { panel.Render(); } catch { }
+                    try { if (about != null) about.Render(); } catch { }
+                    try { if (confirmDlg != null) confirmDlg.Render(); } catch { }
+                    try { if (uninstallDlg != null) uninstallDlg.Render(); } catch { }
                     SaveSettings();
                     Log("appearance -> " + (on ? "glass" : "plain"));
                 }
@@ -737,7 +994,6 @@ namespace VoluHUD
                     if (!ok || cur != on) { panel.SetStartup(cur); } else { panel.SetStartup(on); }
                     if (tray != null) tray.SetStartup(cur);
                     hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
-                    try { panel.ResetHover(); } catch { }
                     Log("startup -> " + (on ? "on" : "off") + " (Run key " + (ok ? "updated" : "failed") + ")");
                 }
                 catch { }
@@ -748,21 +1004,38 @@ namespace VoluHUD
                 {
                     volUpdateCheck = on;
                     hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
-                    try { panel.ResetHover(); } catch { }
                     SaveSettings();
                     Log("update check -> " + (on ? "on" : "off"));
-                    if (on && !updateStarted) StartUpdateCheck();
+                    if (on) StartAutoUpdateCheck();
+                }
+                catch { }
+            };
+            panel.OnLanguageChanged = delegate(string key)
+            {
+                try
+                {
+                    string k = SettingsStore.NormalizeLanguage(key) ?? "auto";
+                    volLanguage = k; savedLanguage = k;
+                    string eff = (k == "auto") ? Localization.AutoLang() : k;
+                    ApplyLanguage(eff);
+                    hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
+                    SaveSettings();
+                    Log("language -> " + k + " (" + eff + ")");
                 }
                 catch { }
             };
             panel.OnOpenUpdate = delegate { OpenUpdatePage(); };
+            panel.OnOpenAbout = delegate { ShowAbout(); };
+            panel.OnOpenFolder = delegate { OpenSettingsFolder(); };
+            panel.OnReset = delegate { ShowResetConfirm(); };
+            panel.OnUninstall = delegate { ShowUninstallDialog(); };
+            panel.OnClose = delegate { CloseSettings(); };
             card.OnClose = delegate
             {
                 try
                 {
-                    // the X button closes everything right away: card, settings panel and volume bar (no waiting for the auto-hide timer)
-                    HideSettingsPanel();
-                    pendingPanelOpen = false;
+                    // the X button closes everything right away: card, settings window and volume bar (no waiting for the auto-hide timer)
+                    CloseSettings();
                     forceUntil = 0.0; leaveUntil = 0.0; hoverHoldUntil = 0.0;
                     dismissed = true;
                     dismissedAt = sw.Elapsed.TotalMilliseconds;
@@ -778,7 +1051,7 @@ namespace VoluHUD
                     try { vol.Hide(); vol.ClearHover(); } catch { }
                     volShown = false;
                     lastWant = null; lastVis = false; lastHeld = false;
-                    Log("click close -> card + panel + volume bar hidden");
+                    Log("click close -> card + settings + volume bar hidden");
                 }
                 catch (Exception ex) { Log("click close error: " + ex.Message); }
             };
@@ -791,16 +1064,6 @@ namespace VoluHUD
             double n = sw.Elapsed.TotalMilliseconds;
             quick1 = n + 200.0;
             quick2 = n + 650.0;
-        }
-        void HideSettingsPanel()
-        {
-            if (panelShown)
-            {
-                panelShown = false;
-                try { panel.Hide(); } catch { }
-                card.SettingsMode = false;
-                try { card.Render(); } catch { }
-            }
         }
         // Layout of the app's own volume bar + media card for the chosen screen position.
         // Returns (vx, vy, cx, cy) = window top-left corners of the volume bar and of the card.
@@ -817,7 +1080,7 @@ namespace VoluHUD
             double cw = card.Width, ch = card.Height;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             double m = 16.0;
-            double gap = collapsed ? 0.0 : 10.0 * s;
+            double gap = 10.0 * s; // same spacing in expanded and collapsed (strip) states
             bool isTop = positionKey.StartsWith("top-", StringComparison.Ordinal);
             double vx;
             switch (positionKey)
@@ -847,27 +1110,6 @@ namespace VoluHUD
             double[] gp = GetGroupPos();
             return new double[] { gp[2], gp[3] };
         }
-        int[] GetPanelPos()
-        {
-            int padPx = (int)Math.Round(MediaCardForm.Pad * scale);
-            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            double pcx = card.Location.X + (card.Width - panel.Width) / 2.0;
-            double above = card.Location.Y + padPx - 8 - panel.Height;
-            double below = card.Location.Y + card.Height - padPx + 8;
-            double pcy;
-            if (positionKey.StartsWith("top-", StringComparison.Ordinal))
-            {
-                // top positions: the volume bar sits above the card, so the panel always goes below the card
-                pcy = below;
-            }
-            else if (above >= wa.Top + 8) pcy = above;
-            else pcy = below;
-            if (pcx < wa.Left + 8) pcx = wa.Left + 8;
-            else if (pcx > wa.Right - panel.Width - 8) pcx = wa.Right - panel.Width - 8;
-            if (pcy < wa.Top + 8) pcy = wa.Top + 8;
-            else if (pcy > wa.Bottom - panel.Height - 8) pcy = wa.Bottom - panel.Height - 8;
-            return new int[] { (int)Math.Round(pcx), (int)Math.Round(pcy) };
-        }
         bool TestPointerInHotArea(int x, int y)
         {
             try
@@ -879,11 +1121,6 @@ namespace VoluHUD
                 double cl = card.Left + padPx - 4, ct = card.Top + padPx - 4;
                 double cr = cl + mvw * s + 8, cb = ct + mvh * s + 8;
                 if (x >= cl && x < cr && y >= ct && y < cb) return true;
-                if (panelShown)
-                {
-                    double pl = panel.Left, pt = panel.Top;
-                    if (x >= pl && x < pl + panel.Width && y >= pt && y < pt + panel.Height) return true;
-                }
                 if (volShown)
                 {
                     // over the app's own volume bar (visible area)
@@ -907,7 +1144,6 @@ namespace VoluHUD
             {
                 if (!cardShown) return false;
                 if (dismissed) return false;
-                if (panelShown && panel.IsDragging) return true;
                 if (volShown && vol.IsDragging) return true;
                 if (now < hoverHoldUntil) return true;
                 Point p = Cursor.Position;
@@ -1115,11 +1351,28 @@ namespace VoluHUD
             }
             tickAll++;
 
-            // keep the gear dot / update button in sync with the background update check result
-            if (card.UpdateAvailable != updateAvailable) card.UpdateAvailable = updateAvailable;
-            if (panelShown && (panel.UpdateAvailable != updateAvailable || panel.UpdateTag != (updateTag ?? ""))) panel.SetUpdate(updateAvailable, updateTag);
+            // named-event commands from a second process (--settings / --about / --stop / --install / --uninstall)
+            try
+            {
+                if (ipcExit != null && ipcExit.WaitOne(0)) { Log("exit requested via IPC"); quitting = true; return; }
+                if (ipcSettings != null && ipcSettings.WaitOne(0)) { Log("IPC -> show settings"); OpenSettings(); }
+                if (ipcAbout != null && ipcAbout.WaitOne(0)) { Log("IPC -> show about"); ShowAbout(); }
+            }
+            catch { }
 
-            // balloon notifications queued by the update check thread (handled on the UI loop thread)
+            // single update coordinator: publish each new snapshot to card gear dot / Settings / About (+ balloon rules)
+            try
+            {
+                UpdateResult snap = updateSvc.Current;
+                if (!ReferenceEquals(snap, lastUpdateSnap))
+                {
+                    lastUpdateSnap = snap;
+                    OnUpdateChanged(snap);
+                }
+            }
+            catch (Exception ex) { Log("update sync error: " + ex.Message); }
+
+            // balloon notifications queued by the update check (handled on the UI loop thread)
             string bTitle = pendingBalloonTitle, bText = pendingBalloonText;
             if (bTitle.Length > 0)
             {
@@ -1243,14 +1496,15 @@ namespace VoluHUD
             if (held)
             {
                 leaveUntil = now + leaveLinger;
-                // the volume bar stays alive as long as the mouse rests on the card / panel / bar (fades out together with the card after leaving)
+                // the volume bar stays alive as long as the mouse rests on the card / bar (fades out together with the card after leaving)
                 if (volActive) volUntil = now + volKeepAlive;
             }
             bool vis = volActive && (now < volUntil);
             bool osdAppeared = (vis && !wasVis);
             wasVis = vis;
             bool linger = (now < leaveUntil);
-            bool want = vis || (now < forceUntil) || held || linger;
+            // while the Settings window is open the HUD stays visible as a live preview of size/position/glass changes
+            bool want = vis || (now < forceUntil) || held || linger || settingsShown;
             if (logFile.Length > 0)
             {
                 if (vis != lastVis)
@@ -1268,7 +1522,7 @@ namespace VoluHUD
                 if (lastWant == null || want != lastWant.Value)
                 {
                     lastWant = want;
-                    Log("want=" + B(want) + " (vis=" + B(vis) + ", held=" + B(held) + ", linger=" + B(linger) + ", force=" + B(now < forceUntil) + ", mode=" + fadeMode + ", shown=" + B(cardShown) + ")");
+                    Log("want=" + B(want) + " (vis=" + B(vis) + ", held=" + B(held) + ", linger=" + B(linger) + ", force=" + B(now < forceUntil) + ", settings=" + B(settingsShown) + ", mode=" + fadeMode + ", shown=" + B(cardShown) + ")");
                 }
             }
 
@@ -1291,10 +1545,13 @@ namespace VoluHUD
                     card.Render();
                     card.TopMost = false; card.TopMost = true;
                     CardNative.AssertTopMost(card.Handle);
+                    // re-asserting topmost on the HUD card can pull the foreground away from Settings/its dialogs
+                    RestoreForeground();
                     fadeFrom = 0.0; fadeStart = now; fadeMode = 1; animFrames = 0;
                 }
-                else if (osdAppeared && fadeMode == 2)
+                else if (fadeMode == 2)
                 {
+                    // OSD reappeared or the Settings window was opened while the card was fading out: fade back in
                     fadeFrom = opacity; fadeStart = now; fadeMode = 1; animFrames = 0;
                 }
             }
@@ -1302,18 +1559,7 @@ namespace VoluHUD
             {
                 if (fadeMode == 0 || fadeMode == 1 || fadeMode == 3)
                 {
-                    if (fadeMode != 3) HideSettingsPanel();
                     fadeMode = 2; fadeStart = now; fadeFrom = opacity; exitY0 = visualY; animFrames = 0;
-                }
-            }
-            // tray "Settings…": wait until the card is fully shown, then open the panel on top of it
-            if (pendingPanelOpen)
-            {
-                if (!want) pendingPanelOpen = false;
-                else if (cardShown && fadeMode == 0 && !collapsed)
-                {
-                    pendingPanelOpen = false;
-                    OpenSettingsPanel();
                 }
             }
 
@@ -1334,6 +1580,7 @@ namespace VoluHUD
                     vol.Render();
                     vol.TopMost = false; vol.TopMost = true;
                     CardNative.AssertTopMost(vol.Handle);
+                    RestoreForeground();
                     volFadeFrom = 0.0; volFadeStart = now; volFadeMode = 1; volAnimFrames = 0;
                 }
                 else if (volFadeMode == 2)
@@ -1477,7 +1724,6 @@ namespace VoluHUD
                         card.VisualOpacity = 0.0;
                         card.Hide(); card.ClearHover(); cardShown = false;
                         quick1 = 0.0; quick2 = 0.0;
-                        HideSettingsPanel();
                     }
                     else
                     {
@@ -1505,27 +1751,15 @@ namespace VoluHUD
                         card.Location = new Point(ix, iy);
                         moved = true;
                     }
-                    if (panelShown)
-                    {
-                        int[] pp = GetPanelPos();
-                        int pcx = pp[0]; int pcy = pp[1];
-                        if (panel.Location.X != pcx || panel.Location.Y != pcy)
-                        {
-                            panel.Location = new Point(pcx, pcy);
-                            panel.Render();
-                        }
-                    }
                     if (fadeMode != 0 || moved) { try { card.Render(); } catch { } }
                     try
                     {
                         if (!CardNative.IsTopMost(card.Handle)) CardNative.AssertTopMost(card.Handle);
-                        if (panelShown && !CardNative.IsTopMost(panel.Handle)) CardNative.AssertTopMost(panel.Handle);
                     }
                     catch { }
                     if ((tickAll % 10) == 0)
                     {
                         try { CardNative.AssertTopMost(card.Handle); } catch { }
-                        if (panelShown) { try { CardNative.AssertTopMost(panel.Handle); } catch { } }
                     }
                     if (fadeMode == 0)
                     {

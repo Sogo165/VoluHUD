@@ -11,6 +11,7 @@ namespace VoluHUD
     {
         public const int CardW = 300, CardH = 90, StripW = 96, StripH = 24, Pad = 14;
         public bool Collapsed = false;
+        public bool HudAtTop = false; // HUD at top: volume bar above the card, expand opens downward / collapse moves upward
         public bool SettingsMode = false;
         public bool UpdateAvailable = false; // draws a small accent dot on the gear button when a newer release exists
         public double UiScale = 1.0;
@@ -220,7 +221,9 @@ namespace VoluHUD
                 {
                     Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, StripW - 1f, StripH - 1f), 7f, hoverFx, true);
                     if (hot == 6) FillRounded(g, new RectangleF(16, 2, 20, 20), 5f, Glass.Tint(36, 58));
-                    IconChevronUp(g, 26, 12, Color.FromArgb(215, 215, 215));
+                    // expand arrow: points away from the volume bar (down when the HUD is at the top, up when at the bottom)
+                    if (HudAtTop) IconChevronDown(g, 26, 12, Color.FromArgb(215, 215, 215));
+                    else IconChevronUp(g, 26, 12, Color.FromArgb(215, 215, 215));
                     if (hot == 8) FillRounded(g, new RectangleF(60, 2, 20, 20), 5f, CloseHoverColor);
                     IconClose(g, 70, 12, hot == 8 ? Color.White : Color.FromArgb(215, 215, 215));
                 }
@@ -278,7 +281,10 @@ namespace VoluHUD
                         using (var b = new SolidBrush(Glass.Enabled ? Color.FromArgb(120, 18, 20, 28) : Color.FromArgb(48, 48, 48))) g.FillEllipse(b, RGear.X + 13, RGear.Y + 1, 7f, 7f);
                         using (var b = new SolidBrush(AccentColor)) g.FillEllipse(b, RGear.X + 14, RGear.Y + 2, 5f, 5f);
                     }
-                    HoverBg(g, RCollapse, hot == 3); IconChevronDown(g, RCollapse.X + 10, RCollapse.Y + 10, tc);
+                    HoverBg(g, RCollapse, hot == 3);
+                    // collapse arrow: points toward the volume bar (up when the HUD is at the top, down when at the bottom)
+                    if (HudAtTop) IconChevronUp(g, RCollapse.X + 10, RCollapse.Y + 10, tc);
+                    else IconChevronDown(g, RCollapse.X + 10, RCollapse.Y + 10, tc);
                     HoverBg(g, ROpen, HasMedia && hot == 4); IconOpen(g, ROpen.X + 10, ROpen.Y + 10, HasMedia ? tc : Color.FromArgb(110, 110, 110));
                     if (hot == 8) FillRounded(g, new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 5f, CloseHoverColor);
                     IconClose(g, RClose.X + 10, RClose.Y + 10, hot == 8 ? Color.White : tc);
