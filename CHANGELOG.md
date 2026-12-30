@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0 - 2026-12-30
+
+Complete native rewrite: a single C# WinExe, no PowerShell child process and no script on disk.
+
+- **Single native executable** — all logic is compiled C# (.NET Framework 4.x, `csc.exe` that ships with Windows): message loop, layered WinForms UI, CoreAudio volume, SMTC media (WinRT), keyboard hook and the update check run in one process. The v1.x launcher/watchdog pair, the embedded `VoluHUD.ps1` and `powershell -WindowStyle Hidden -ExecutionPolicy Bypass` are gone, and the legacy `%LOCALAPPDATA%\VoluHUD\VoluHUD.ps1` is deleted automatically on start / install / uninstall.
+- **Tray icon** — VoluHUD now shows a notification-area icon so you can tell it is running. Right-click menu: **Show HUD**, **Settings…**, **Start with Windows** (checkable), **Check for updates**, **Exit**; double-click opens the settings panel. Update-check results are also reported by a tray balloon (clicking it opens the release page when an update is available).
+- **Settings panel: Startup toggle** — adds/removes the `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VoluHUD` entry (same entry as `--install` / `--uninstall`; state is read from the real Run key).
+- **Settings panel: Updates toggle + notify-only update check** — once per start (~2.5 s after launch) VoluHUD asks GitHub Releases for the latest version. When a newer release exists, the gear button gets a small accent dot and the panel shows a tag button (e.g. `v2.0.0`); clicking it opens the release page in the browser. Nothing is downloaded or installed automatically and the check can be disabled.
+- New setting `UpdateCheck=on|off` (default `on`) in `%APPDATA%\VoluHUD\settings.ini` and `HKCU\Software\VoluHUD`; `--install` / `--uninstall` / `--stop` no longer rely on WMI.
+- Fixed `-Lang` / `-LogFile` argument parsing when they are not the first argument.
+- Everything from 1.1.0 is kept: volume bar, dB curve, step 1/2/5/10 %, six positions, scale 80–160 %, media card with seek/cover/open-player/collapse, auto-hide, close ✕, single instance, legacy `Volume2MediaHelper` settings migration, Czech/English UI.
+
 ## 1.1.0 - 2026-12-30
 
 - Settings panel: **Step** row — volume step per key press: 1 %, 2 %, 5 % or 10 % (default 2 %).
