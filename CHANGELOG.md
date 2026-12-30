@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.0 - 2026-12-30
+
+- **Glass appearance (default on)** — iOS-like frosted glass: translucent cool tint, fine frost grain, top sheen and crisp white glass edge on the media card, volume bar and settings panel; the card and volume bar also get a soft dark drop shadow instead of the old bright lavender glow.
+- **Glass toggle** — new **Glass** row in the settings panel (`Sklo` in Czech): turn it off for a plain flat translucent dark surface without frost or sheen.
+- New setting `Glass=on|off` (default `on`) in `%APPDATA%\VoluHUD\settings.ini` and `HKCU\Software\VoluHUD`; existing settings keep their values and gain `Glass=on` on first start.
+- **Toned-down UI** — softer lavender accent, neutral translucent controls, tracks and dividers, and translucent white borders on selected pills/buttons (no more glowing outline).
+
 ## 2.0.0 - 2026-12-30
 
 Complete native rewrite: a single C# WinExe, no PowerShell child process and no script on disk.

@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("VoluHUD")]
 [assembly: AssemblyCompany("VoluHUD")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 VoluHUD contributors")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 [assembly: ComVisible(false)]
 
 namespace VoluHUD
@@ -66,7 +66,7 @@ namespace VoluHUD
     static class Program
     {
         public const string AppName = "VoluHUD";
-        public const string Version = "2.0.0";
+        public const string Version = "2.1.0";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunValueName = "VoluHUD";
         public const string LegacyRunValueName = "Volume2MediaOsdHelper";

@@ -85,6 +85,8 @@ namespace VoluHUD
         bool volInit = false;
         double nextVolPoll = 0, lastVolLogAt = -1000.0;
 
+        bool volGlass = true; // glass appearance (false = plain translucent surface)
+
         // one-time update check (notify only)
         bool volUpdateCheck = true;
         bool updateStarted = false;
@@ -127,6 +129,7 @@ namespace VoluHUD
                 SettingsPanelForm.LabelPosition = "Poloha";
                 SettingsPanelForm.LabelStep = "Krok";
                 SettingsPanelForm.LabelCurve = "Křivka";
+                SettingsPanelForm.LabelGlass = "Sklo";
                 SettingsPanelForm.LabelStart = "Start";
                 SettingsPanelForm.LabelUpdates = "Aktualizace";
                 SettingsPanelForm.ToggleOn = "Zapnuto";
@@ -149,6 +152,7 @@ namespace VoluHUD
                 SettingsPanelForm.LabelPosition = "Position";
                 SettingsPanelForm.LabelStep = "Step";
                 SettingsPanelForm.LabelCurve = "Curve";
+                SettingsPanelForm.LabelGlass = "Glass";
                 SettingsPanelForm.LabelStart = "Startup";
                 SettingsPanelForm.LabelUpdates = "Updates";
                 SettingsPanelForm.ToggleOn = "On";
@@ -218,6 +222,7 @@ namespace VoluHUD
             volStep = s.Step;
             volCurve = s.Curve;
             volUpdateCheck = s.UpdateCheck;
+            volGlass = s.Glass;
             if (!SettingsPanelForm.IsValidStep(volStep)) volStep = 2;
             string ck = SettingsStore.NormalizeCurve(volCurve);
             volCurve = ck ?? "windows";
@@ -226,15 +231,17 @@ namespace VoluHUD
         }
         void SaveSettings()
         {
-            SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck);
+            SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volGlass);
         }
         void ApplySettingsToForms()
         {
+            Glass.Enabled = volGlass;
             card.SetScale(scale);
             panel.SetScale(scale);
             panel.SetPos(positionIdx);
             panel.SetStep(volStep);
             panel.SetCurve(SettingsPanelForm.CurveToIndex(volCurve));
+            panel.SetGlass(volGlass);
             panel.SetStartup(Autostart.IsEnabled());
             panel.SetUpdateCheck(volUpdateCheck);
             vol.SetScale(scale);
@@ -266,11 +273,11 @@ namespace VoluHUD
                 LoadSettings();
                 ApplySettingsToForms();
                 // first start / migration / incomplete stores: write normalized values to both stores.
-                // When both already hold all five values, leave them untouched (no rewriting on every start).
+                // When both already hold all six values, leave them untouched (no rewriting on every start).
                 if (!SettingsStore.IsComplete()) SaveSettings();
-                Log(string.Format(Inv, "settings: scale={0}, position={1}, step={2}%, curve={3}, lang={4}, startup={5}, updatecheck={6}",
+                Log(string.Format(Inv, "settings: scale={0}, position={1}, step={2}%, curve={3}, lang={4}, startup={5}, updatecheck={6}, glass={7}",
                     (scale * 100.0).ToString("0", Inv) + "%", positionKey, volStep, volCurve, uiLang,
-                    Autostart.IsEnabled() ? "on" : "off", volUpdateCheck ? "on" : "off"));
+                    Autostart.IsEnabled() ? "on" : "off", volUpdateCheck ? "on" : "off", volGlass ? "on" : "off"));
 
                 WireEvents();
                 SetupTray();
@@ -702,6 +709,22 @@ namespace VoluHUD
                     vol.DbMode = (volCurve == "db");
                     vol.SetState((float)pNow, volMute);
                     Log("volume curve -> " + volCurve + " (now " + GetVolumeReadout(pNow) + ", scalar " + lvNow.ToString("F3", Inv) + ")");
+                }
+                catch { }
+            };
+            panel.OnGlassToggled = delegate(bool on)
+            {
+                try
+                {
+                    volGlass = on;
+                    Glass.Enabled = on;
+                    hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
+                    try { panel.ResetHover(); } catch { }
+                    try { card.Render(); } catch { }
+                    try { vol.Render(); } catch { }
+                    try { panel.Render(); } catch { }
+                    SaveSettings();
+                    Log("appearance -> " + (on ? "glass" : "plain"));
                 }
                 catch { }
             };

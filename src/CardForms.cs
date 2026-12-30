@@ -1,4 +1,4 @@
-// Media card and volume bar windows (layered per-pixel-alpha WinForms, same look as v1.x).
+// Media card and volume bar windows (layered per-pixel-alpha WinForms; glass look via Glass.cs, plain mode legacy dark).
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -23,8 +23,7 @@ namespace VoluHUD
         public Action OnPrev, OnPlayPause, OnNext, OnOpenPlayer, OnCollapseToggle, OnSettingsToggle, OnClose;
         public Action<double> OnSeek;
 
-        static readonly Color BgColor = Color.FromArgb(43, 43, 43);
-        static readonly Color AccentColor = Color.FromArgb(180, 142, 173);
+        static readonly Color AccentColor = Color.FromArgb(172, 136, 166);
         Font fTitle, fArtist, fSmall, fNote, fIcon;
         int hot = -1;
         double hoverFx = 0.0, hoverTarget = 0.0;
@@ -107,7 +106,7 @@ namespace VoluHUD
         static Rectangle RGear { get { return new Rectangle(212, 7, 20, 20); } }
         static Rectangle RClose { get { return new Rectangle(278, 7, 20, 20); } }
         static Rectangle RProg { get { return new Rectangle(62, 38, 228, 16); } }
-        static readonly Color CloseHoverColor = Color.FromArgb(132, 58, 62);
+        static Color CloseHoverColor { get { return Glass.Enabled ? Color.FromArgb(150, 196, 70, 76) : Color.FromArgb(132, 58, 62); } }
         int HitTest(int x, int y)
         {
             if (Collapsed) return x >= 48 ? 8 : 6;
@@ -132,8 +131,8 @@ namespace VoluHUD
         }
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            int bx, by; MapPoint(e.X, e.Y, out bx, out by);
-            int h = HitTest(bx, by);
+            int bx, by; bool inside = MapPoint(e.X, e.Y, out bx, out by);
+            int h = inside ? HitTest(bx, by) : -1;
             Cursor = (h >= 0) ? Cursors.Hand : Cursors.Default;
             if (h != hot) { hot = h; Render(); }
             base.OnMouseMove(e);
@@ -142,8 +141,8 @@ namespace VoluHUD
         {
             if (e.Button == MouseButtons.Left)
             {
-                int bx, by; MapPoint(e.X, e.Y, out bx, out by);
-                int h = HitTest(bx, by);
+                int bx, by; bool inside = MapPoint(e.X, e.Y, out bx, out by);
+                int h = inside ? HitTest(bx, by) : -1;
                 if (h == 6) { var a = OnCollapseToggle; if (a != null) a(); }
                 else if (h == 0 && ButtonsEnabled) { var a = OnPrev; if (a != null) a(); }
                 else if (h == 1 && ButtonsEnabled) { var a = OnPlayPause; if (a != null) a(); }
@@ -161,7 +160,7 @@ namespace VoluHUD
             base.OnMouseDown(e);
         }
         static void FillRounded(Graphics g, RectangleF r, float radius, Color c) { using (var p = Rounded(r, radius)) using (var b = new SolidBrush(c)) g.FillPath(b, p); }
-        static void HoverBg(Graphics g, Rectangle r, bool on) { if (on) FillRounded(g, new RectangleF(r.X, r.Y, r.Width, r.Height), 5f, Color.FromArgb(63, 63, 63)); }
+        static void HoverBg(Graphics g, Rectangle r, bool on) { if (on) FillRounded(g, new RectangleF(r.X, r.Y, r.Width, r.Height), 5f, Glass.Tint(36, 63)); }
         void IconPrev(Graphics g, int cx, int cy, Color c) { using (var b = new SolidBrush(c)) { g.FillRectangle(b, cx - 8, cy - 5, 2, 10); g.FillPolygon(b, new Point[] { new Point(cx + 5, cy - 5), new Point(cx + 5, cy + 5), new Point(cx - 4, cy) }); } }
         void IconNext(Graphics g, int cx, int cy, Color c) { using (var b = new SolidBrush(c)) { g.FillRectangle(b, cx + 6, cy - 5, 2, 10); g.FillPolygon(b, new Point[] { new Point(cx - 5, cy - 5), new Point(cx - 5, cy + 5), new Point(cx + 4, cy) }); } }
         void IconPlay(Graphics g, int cx, int cy, Color c) { using (var b = new SolidBrush(c)) g.FillPolygon(b, new Point[] { new Point(cx - 4, cy - 6), new Point(cx + 6, cy), new Point(cx - 4, cy + 6) }); }
@@ -213,44 +212,21 @@ namespace VoluHUD
                 float hs = 1f + 0.035f * (float)hoverFx;
                 g.TranslateTransform(gcx, gcy); g.ScaleTransform(hs, hs); g.TranslateTransform(-gcx, -gcy);
 
-                double fx = hoverFx;
-                if (fx > 0.02)
-                {
-                    for (int i = 9; i >= 1; i--)
-                    {
-                        float grow = i * 1.0f;
-                        double fall = 1.0 - i / 10.0;
-                        int a = (int)(27.0 * fx * fall * fall);
-                        if (a > 0) using (var gp = Rounded(new RectangleF(Pad - grow, Pad - grow, vw + 2 * grow, vh + 2 * grow), 8f + grow))
-                        using (var gb = new SolidBrush(Color.FromArgb(Math.Min(255, a), 195, 155, 190))) g.FillPath(gb, gp);
-                    }
-                }
+                // soft dark drop shadow (replaces the old bright lavender glow)
+                Glass.PaintShadow(g, new RectangleF(Pad, Pad, vw, vh), 8f, hoverFx);
                 g.TranslateTransform(Pad, Pad);
 
                 if (Collapsed)
                 {
-                    using (var bp = Rounded(new RectangleF(0.5f, 0.5f, StripW - 1f, StripH - 1f), 7f))
-                    using (var b = new SolidBrush(hot == 6 ? Color.FromArgb(58, 58, 58) : BgColor))
-                    using (var pen = new Pen(Color.FromArgb((int)(70 + 90 * fx), (int)(70 + 70 * fx), (int)(70 + 90 * fx)), 1f))
-                    {
-                        g.FillPath(b, bp);
-                        g.DrawPath(pen, bp);
-                    }
-                    HoverBg(g, new Rectangle(16, 2, 20, 20), hot == 6);
+                    Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, StripW - 1f, StripH - 1f), 7f, hoverFx, true);
+                    if (hot == 6) FillRounded(g, new RectangleF(16, 2, 20, 20), 5f, Glass.Tint(36, 58));
                     IconChevronUp(g, 26, 12, Color.FromArgb(215, 215, 215));
                     if (hot == 8) FillRounded(g, new RectangleF(60, 2, 20, 20), 5f, CloseHoverColor);
                     IconClose(g, 70, 12, hot == 8 ? Color.White : Color.FromArgb(215, 215, 215));
                 }
                 else
                 {
-                    int br = (int)(70 + 90 * fx), bgc = (int)(70 + 70 * fx), bb = (int)(70 + 90 * fx);
-                    using (var bp = Rounded(new RectangleF(0.5f, 0.5f, CardW - 1f, CardH - 1f), 8f))
-                    using (var b = new SolidBrush(BgColor))
-                    using (var pen = new Pen(Color.FromArgb(br, bgc, bb), 1f))
-                    {
-                        g.FillPath(b, bp);
-                        g.DrawPath(pen, bp);
-                    }
+                    Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, CardW - 1f, CardH - 1f), 8f, hoverFx, true);
 
                     Rectangle cr = new Rectangle(10, 10, 44, 44);
                     using (var cp = Rounded(new RectangleF(cr.X, cr.Y, cr.Width, cr.Height), 5f))
@@ -261,7 +237,7 @@ namespace VoluHUD
                         }
                         else
                         {
-                            using (var b = new SolidBrush(Color.FromArgb(60, 60, 60))) g.FillPath(b, cp);
+                            using (var b = new SolidBrush(Glass.Enabled ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(60, 60, 60))) g.FillPath(b, cp);
                             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                             using (var b = new SolidBrush(Color.FromArgb(190, 190, 190)))
                                 g.DrawString("\u266A", fNote, b, new RectangleF(cr.X, cr.Y, cr.Width, cr.Height), sf);
@@ -272,19 +248,19 @@ namespace VoluHUD
                     {
                         using (var b = new SolidBrush(Color.White))
                             g.DrawString(HasMedia ? Title : NoMediaText, fTitle, b, new RectangleF(62, 5, 146, 19), sf);
-                        using (var b = new SolidBrush(Color.FromArgb(198, 198, 198)))
+                        using (var b = new SolidBrush(Color.FromArgb(222, 222, 226)))
                             g.DrawString(HasMedia ? Artist : "", fArtist, b, new RectangleF(62, 23, 146, 15), sf);
                     }
 
                     using (var sfL = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
                     using (var sfR = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-                    using (var b = new SolidBrush(Color.FromArgb(190, 190, 190)))
+                    using (var b = new SolidBrush(Color.FromArgb(214, 214, 220)))
                     {
                         g.DrawString(TimeElapsed, fSmall, b, new RectangleF(62, 48, 110, 12), sfL);
                         g.DrawString(TimeTotal, fSmall, b, new RectangleF(180, 48, 110, 12), sfR);
                     }
 
-                    FillRounded(g, new RectangleF(62, 44, 228, 3), 1.5f, Color.FromArgb(85, 85, 85));
+                    FillRounded(g, new RectangleF(62, 44, 228, 3), 1.5f, Glass.Tint(58, 85));
                     double pr = Progress; if (pr < 0) pr = 0; if (pr > 1) pr = 1;
                     float fw = (float)Math.Round(228 * pr);
                     if (fw > 0) FillRounded(g, new RectangleF(62, 44, Math.Max(fw, 3f), 3), 1.5f, AccentColor);
@@ -299,7 +275,7 @@ namespace VoluHUD
                     HoverBg(g, RGear, hot == 7 || SettingsMode); IconGear(g, RGear.X + 10, RGear.Y + 10, SettingsMode ? Color.White : tc);
                     if (UpdateAvailable)
                     {
-                        using (var b = new SolidBrush(Color.FromArgb(48, 48, 48))) g.FillEllipse(b, RGear.X + 13, RGear.Y + 1, 7f, 7f);
+                        using (var b = new SolidBrush(Glass.Enabled ? Color.FromArgb(120, 18, 20, 28) : Color.FromArgb(48, 48, 48))) g.FillEllipse(b, RGear.X + 13, RGear.Y + 1, 7f, 7f);
                         using (var b = new SolidBrush(AccentColor)) g.FillEllipse(b, RGear.X + 14, RGear.Y + 2, 5f, 5f);
                     }
                     HoverBg(g, RCollapse, hot == 3); IconChevronDown(g, RCollapse.X + 10, RCollapse.Y + 10, tc);
@@ -325,9 +301,8 @@ namespace VoluHUD
         public Action<double> OnSeek;
         public Action OnToggleMute;
 
-        static readonly Color BgColor = Color.FromArgb(43, 43, 43);
-        static readonly Color AccentColor = Color.FromArgb(180, 142, 173);
-        static readonly Color MuteHoverColor = Color.FromArgb(120, 58, 62);
+        static readonly Color AccentColor = Color.FromArgb(172, 136, 166);
+        static Color MuteHoverColor { get { return Glass.Enabled ? Color.FromArgb(150, 196, 70, 76) : Color.FromArgb(120, 58, 62); } }
         Font fPct, fIcon;
         int hot = -1;
         bool dragging = false;
@@ -498,39 +473,22 @@ namespace VoluHUD
                 float hs = 1f + 0.035f * (float)hoverFx;
                 g.TranslateTransform(gcx, gcy); g.ScaleTransform(hs, hs); g.TranslateTransform(-gcx, -gcy);
 
-                double fx = hoverFx;
-                if (fx > 0.02)
-                {
-                    for (int i = 9; i >= 1; i--)
-                    {
-                        float grow = i * 1.0f;
-                        double fall = 1.0 - i / 10.0;
-                        int a = (int)(27.0 * fx * fall * fall);
-                        if (a > 0) using (var gp = Rounded(new RectangleF(Pad - grow, Pad - grow, BarW + 2 * grow, BarH + 2 * grow), 8f + grow))
-                        using (var gb = new SolidBrush(Color.FromArgb(Math.Min(255, a), 195, 155, 190))) g.FillPath(gb, gp);
-                    }
-                }
+                // soft dark drop shadow (replaces the old bright lavender glow)
+                Glass.PaintShadow(g, new RectangleF(Pad, Pad, BarW, BarH), 8f, hoverFx);
                 g.TranslateTransform(Pad, Pad);
 
-                int br = (int)(70 + 90 * fx), bgc = (int)(70 + 70 * fx), bb = (int)(70 + 90 * fx);
-                using (var bp = Rounded(new RectangleF(0.5f, 0.5f, BarW - 1f, BarH - 1f), 8f))
-                using (var b = new SolidBrush(BgColor))
-                using (var pen = new Pen(Color.FromArgb(br, bgc, bb), 1f))
-                {
-                    g.FillPath(b, bp);
-                    g.DrawPath(pen, bp);
-                }
+                Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, BarW - 1f, BarH - 1f), 8f, hoverFx, true);
 
                 // speaker / mute button
-                if (hot == 0) FillRounded(g, new RectangleF(RSpeaker.X, RSpeaker.Y, RSpeaker.Width, RSpeaker.Height), 6f, Muted ? MuteHoverColor : Color.FromArgb(63, 63, 63));
-                else if (Muted) FillRounded(g, new RectangleF(RSpeaker.X, RSpeaker.Y, RSpeaker.Width, RSpeaker.Height), 6f, Color.FromArgb(70, 44, 46));
+                if (hot == 0) FillRounded(g, new RectangleF(RSpeaker.X, RSpeaker.Y, RSpeaker.Width, RSpeaker.Height), 6f, Muted ? MuteHoverColor : Glass.Tint(36, 63));
+                else if (Muted) FillRounded(g, new RectangleF(RSpeaker.X, RSpeaker.Y, RSpeaker.Width, RSpeaker.Height), 6f, Glass.Enabled ? Color.FromArgb(120, 70, 44, 46) : Color.FromArgb(70, 44, 46));
                 Color ic = Muted ? (hot == 0 ? Color.White : Color.FromArgb(235, 110, 115)) : Color.FromArgb(235, 235, 235);
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 using (var b = new SolidBrush(ic))
                     g.DrawString(Muted ? "\uE74F" : "\uE767", fIcon, b, new RectangleF(RSpeaker.X, RSpeaker.Y, RSpeaker.Width, RSpeaker.Height), sf);
 
                 // track (x 56..244 = centered on 150, y 22..28 = centered on 25)
-                FillRounded(g, new RectangleF(56, 22, 188, 6), 3f, Color.FromArgb(85, 85, 85));
+                FillRounded(g, new RectangleF(56, 22, 188, 6), 3f, Glass.Tint(58, 85));
                 float lv = Level; if (lv < 0f) lv = 0f; if (lv > 1f) lv = 1f;
                 float fw = 188f * lv;
                 if (fw > 0) FillRounded(g, new RectangleF(56, 22, Math.Max(fw, 3f), 6f), 3f, Muted ? Color.FromArgb(140, 140, 140) : AccentColor);
@@ -553,7 +511,7 @@ namespace VoluHUD
                     valText = pct.ToString() + " %";
                 }
                 using (var sfR = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-                using (var b = new SolidBrush(Muted ? Color.FromArgb(170, 170, 170) : Color.White))
+                using (var b = new SolidBrush(Muted ? Color.FromArgb(205, 205, 212) : Color.White))
                     g.DrawString(valText, fPct, b, new RectangleF(236, 8, 56, 34), sfR);
             }
             Layered.Apply(Handle, buf, Left, Top, VisualOpacity);

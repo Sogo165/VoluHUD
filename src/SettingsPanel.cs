@@ -1,4 +1,4 @@
-// Settings panel window (gear button on the card). Rows: Size, Position, Step, Curve, Startup, Updates.
+// Settings panel window (gear button on the card). Rows: Size, Position, Step, Curve, Glass, Startup, Updates.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -9,24 +9,28 @@ namespace VoluHUD
 {
     public class SettingsPanelForm : Form
     {
-        // rows: Size (0..48), Position (48..96), Step (96..144), Curve (144..192), Startup (192..240), Updates (240..288)
-        public const int PW = 270, PH = 288;
+        // rows: Size (0..48), Position (48..96), Step (96..144), Curve (144..192), Glass (192..240),
+        //       Startup (240..288), Updates (288..336)
+        public const int PW = 270, PH = 336;
         public const int PosX0 = 84, PosY0 = 59, PosW = 26, PosH = 26, PosStep = 29;
         public const int StepX0 = 84, StepY0 = 107, StepW = 40, OptH = 26, StepGap = 3;
         public const int CurveX0 = 84, CurveY0 = 155, CurveW = 84, CurveGap = 4;
-        public const int StartX0 = 84, StartY0 = 203, ToggleW = 84;
-        public const int UpdX0 = 84, UpdY0 = 251, UpdateBtnX = 172, UpdateBtnW = 84;
+        public const int GlassX0 = 84, GlassY0 = 203, ToggleW = 84;
+        public const int StartX0 = 84, StartY0 = 251;
+        public const int UpdX0 = 84, UpdY0 = 299, UpdateBtnX = 172, UpdateBtnW = 84;
         public static readonly string[] PosKeys = { "top-left", "top-right", "bottom-right", "bottom-left", "bottom-center", "top-center" };
         public static string[] PosNames = { "top left", "top right", "bottom right", "bottom left", "bottom center", "top center" };
         public static readonly int[] StepVals = { 1, 2, 5, 10 };
         public static readonly string[] CurveKeys = { "windows", "db" };
         public static string[] CurveNames = { "Windows", "dB" };
         public static string LabelSize = "Size", LabelPosition = "Position", LabelStep = "Step", LabelCurve = "Curve";
+        public static string LabelGlass = "Glass";
         public static string LabelStart = "Startup", LabelUpdates = "Updates", ToggleOn = "On", ToggleOff = "Off";
         public double UiScale = 1.0, MinS = 0.8, MaxS = 1.6;
         public int UiPos = 4;
         public int UiStep = 2;   // volume step in % per key press (one of StepVals)
         public int UiCurve = 0;  // 0 = windows (linear, same as Windows), 1 = db (logarithmic -60..0 dB)
+        public bool UiGlass = true;         // glass effect on (false = plain translucent surface)
         public bool UiStartup = false;      // HKCU Run entry present (mirror of the real state)
         public bool UiUpdateCheck = true;   // one-time update check on startup
         public bool UpdateAvailable = false;
@@ -35,13 +39,14 @@ namespace VoluHUD
         public Action<int> OnPosChanged;
         public Action<int> OnStepChanged;
         public Action<int> OnCurveChanged;
+        public Action<bool> OnGlassToggled;
         public Action<bool> OnStartupToggled;
         public Action<bool> OnUpdateCheckToggled;
         public Action OnOpenUpdate;
         Font fLabel, fPct, fBtn;
         bool dragging = false;
         int hoverPos = -1, hoverStep = -1, hoverCurve = -1;
-        bool hoverStart = false, hoverUpdCheck = false, hoverUpdateBtn = false;
+        bool hoverGlass = false, hoverStart = false, hoverUpdCheck = false, hoverUpdateBtn = false;
         Bitmap buf = null;
         public bool IsDragging { get { return dragging; } }
         public SettingsPanelForm()
@@ -87,6 +92,7 @@ namespace VoluHUD
         }
         public void SetStep(int pct) { if (!IsValidStep(pct)) pct = 2; UiStep = pct; Render(); }
         public void SetCurve(int i) { if (i < 0) i = 0; if (i >= CurveKeys.Length) i = CurveKeys.Length - 1; UiCurve = i; Render(); }
+        public void SetGlass(bool on) { UiGlass = on; if (Visible) Render(); }
         public void SetStartup(bool on) { UiStartup = on; if (Visible) Render(); }
         public void SetUpdateCheck(bool on) { UiUpdateCheck = on; if (Visible) Render(); }
         public void SetUpdate(bool available, string tag)
@@ -96,7 +102,7 @@ namespace VoluHUD
             UpdateTag = tag ?? "";
             if (ch && Visible) Render();
         }
-        public void ResetHover() { hoverPos = -1; hoverStep = -1; hoverCurve = -1; hoverStart = false; hoverUpdCheck = false; hoverUpdateBtn = false; if (Visible) Render(); }
+        public void ResetHover() { hoverPos = -1; hoverStep = -1; hoverCurve = -1; hoverGlass = false; hoverStart = false; hoverUpdCheck = false; hoverUpdateBtn = false; if (Visible) Render(); }
         public void SetScale(double s) { if (s < MinS) s = MinS; if (s > MaxS) s = MaxS; UiScale = s; Render(); }
         static GraphicsPath Rounded(RectangleF r, float radius)
         {
@@ -147,6 +153,7 @@ namespace VoluHUD
             }
             return -1;
         }
+        bool HitGlass(int x, int y) { return InRect(x, y, GlassX0, GlassY0, ToggleW, OptH); }
         bool HitStart(int x, int y) { return InRect(x, y, StartX0, StartY0, ToggleW, OptH); }
         bool HitUpdCheck(int x, int y) { return InRect(x, y, UpdX0, UpdY0, ToggleW, OptH); }
         bool HitUpdateBtn(int x, int y) { return UpdateAvailable && UpdateTag.Length > 0 && InRect(x, y, UpdateBtnX, UpdY0, UpdateBtnW, OptH); }
@@ -169,6 +176,11 @@ namespace VoluHUD
                 else if (hc >= 0)
                 {
                     if (hc != UiCurve) { UiCurve = hc; Render(); var a = OnCurveChanged; if (a != null) a(hc); }
+                }
+                else if (HitGlass(e.X, e.Y))
+                {
+                    UiGlass = !UiGlass; Render();
+                    var a = OnGlassToggled; if (a != null) a(UiGlass);
                 }
                 else if (HitStart(e.X, e.Y))
                 {
@@ -198,12 +210,13 @@ namespace VoluHUD
             int hp = HitPos(e.X, e.Y);
             int hs = HitStep(e.X, e.Y);
             int hc = HitCurve(e.X, e.Y);
+            bool hgl = HitGlass(e.X, e.Y);
             bool hst = HitStart(e.X, e.Y);
             bool huc = HitUpdCheck(e.X, e.Y);
             bool hub = HitUpdateBtn(e.X, e.Y);
-            if (hp != hoverPos || hs != hoverStep || hc != hoverCurve || hst != hoverStart || huc != hoverUpdCheck || hub != hoverUpdateBtn)
+            if (hp != hoverPos || hs != hoverStep || hc != hoverCurve || hgl != hoverGlass || hst != hoverStart || huc != hoverUpdCheck || hub != hoverUpdateBtn)
             {
-                hoverPos = hp; hoverStep = hs; hoverCurve = hc; hoverStart = hst; hoverUpdCheck = huc; hoverUpdateBtn = hub;
+                hoverPos = hp; hoverStep = hs; hoverCurve = hc; hoverGlass = hgl; hoverStart = hst; hoverUpdCheck = huc; hoverUpdateBtn = hub;
                 Render();
             }
             base.OnMouseMove(e);
@@ -211,26 +224,29 @@ namespace VoluHUD
         protected override void OnMouseUp(MouseEventArgs e) { dragging = false; Capture = false; base.OnMouseUp(e); }
         protected override void OnMouseCaptureChanged(EventArgs e) { if (!Capture) dragging = false; base.OnMouseCaptureChanged(e); }
         protected override void OnMouseEnter(EventArgs e) { Render(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hoverPos = -1; hoverStep = -1; hoverCurve = -1; hoverStart = false; hoverUpdCheck = false; hoverUpdateBtn = false; Render(); base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { hoverPos = -1; hoverStep = -1; hoverCurve = -1; hoverGlass = false; hoverStart = false; hoverUpdCheck = false; hoverUpdateBtn = false; Render(); base.OnMouseLeave(e); }
+        static Color LabelColor { get { return Glass.Enabled ? Color.FromArgb(224, 227, 235) : Color.FromArgb(210, 210, 210); } }
+        static Color AccentColor { get { return Color.FromArgb(172, 136, 166); } }
         void DrawOption(Graphics g, float bx, float by, float bw, float bh, bool sel, bool hov, string text)
         {
-            Color accent = Color.FromArgb(180, 142, 173);
+            Color accent = AccentColor;
             RectangleF br = new RectangleF(bx + 0.5f, by + 0.5f, bw - 1f, bh - 1f);
             using (var p = Rounded(br, 6f))
-            using (var b = new SolidBrush(sel ? accent : (hov ? Color.FromArgb(68, 68, 68) : Color.FromArgb(54, 54, 54))))
+            using (var b = new SolidBrush(sel ? accent : (hov ? Glass.Tint(40, 68) : Glass.Tint(24, 54))))
                 g.FillPath(b, p);
-            if (sel) using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(214, 184, 208), 1f)) g.DrawPath(pen, p);
+            if (sel) using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+            else if (Glass.Enabled) using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(34, 255, 255, 255), 1f)) g.DrawPath(pen, p);
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-            using (var b = new SolidBrush(sel ? Color.White : Color.FromArgb(210, 210, 210)))
+            using (var b = new SolidBrush(sel ? Color.White : (Glass.Enabled ? Color.FromArgb(226, 228, 236) : Color.FromArgb(210, 210, 210))))
                 g.DrawString(text, fBtn, b, new RectangleF(bx, by, bw, bh), sf);
         }
         void DrawAccentButton(Graphics g, float bx, float by, float bw, float bh, bool hov, string text)
         {
             RectangleF br = new RectangleF(bx + 0.5f, by + 0.5f, bw - 1f, bh - 1f);
             using (var p = Rounded(br, 6f))
-            using (var b = new SolidBrush(hov ? Color.FromArgb(200, 164, 194) : Color.FromArgb(180, 142, 173)))
+            using (var b = new SolidBrush(hov ? Color.FromArgb(192, 158, 186) : AccentColor))
                 g.FillPath(b, p);
-            using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(232, 208, 226), 1f)) g.DrawPath(pen, p);
+            using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(170, 255, 255, 255), 1f)) g.DrawPath(pen, p);
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
             using (var b = new SolidBrush(Color.White))
                 g.DrawString(text, fBtn, b, new RectangleF(bx, by, bw, bh), sf);
@@ -254,49 +270,45 @@ namespace VoluHUD
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                using (var bp = Rounded(new RectangleF(0.5f, 0.5f, PW - 1f, PH - 1f), 8f))
-                using (var b = new SolidBrush(Color.FromArgb(43, 43, 43)))
-                using (var pen = new Pen(Color.FromArgb(76, 76, 76), 1f))
-                {
-                    g.FillPath(b, bp);
-                    g.DrawPath(pen, bp);
-                }
+                // glass / plain surface (pill-shaped controls, white translucent edges, no glow)
+                Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, PW - 1f, PH - 1f), 12f, 0, false);
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
-                using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                using (var b = new SolidBrush(LabelColor))
                     g.DrawString(LabelSize, fLabel, b, new RectangleF(14, 10, 62, 34), sf);
 
                 using (var p = Rounded(new RectangleF(84, 25, 118, 4), 2f))
-                using (var b = new SolidBrush(Color.FromArgb(85, 85, 85)))
+                using (var b = new SolidBrush(Glass.Tint(58, 85)))
                     g.FillPath(b, p);
                 double f = (UiScale - MinS) / (MaxS - MinS); if (f < 0) f = 0; if (f > 1) f = 1;
                 float fw = (float)(118 * f);
-                if (fw > 0) using (var p = Rounded(new RectangleF(84, 25, Math.Max(fw, 4f), 4), 2f)) using (var b = new SolidBrush(Color.FromArgb(180, 142, 173))) g.FillPath(b, p);
+                if (fw > 0) using (var p = Rounded(new RectangleF(84, 25, Math.Max(fw, 4f), 4), 2f)) using (var b = new SolidBrush(AccentColor)) g.FillPath(b, p);
                 float cx = 84 + fw; if (cx < 84) cx = 84; if (cx > 202) cx = 202;
-                using (var b = new SolidBrush(Color.FromArgb(235, 235, 235))) g.FillEllipse(b, cx - 5, 22, 10, 10);
-                using (var b = new SolidBrush(Color.FromArgb(180, 142, 173))) g.FillEllipse(b, cx - 3, 24, 6, 6);
+                using (var b = new SolidBrush(Color.FromArgb(240, 240, 244))) g.FillEllipse(b, cx - 5, 22, 10, 10);
+                using (var b = new SolidBrush(AccentColor)) g.FillEllipse(b, cx - 3, 24, 6, 6);
 
                 using (var sfR = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
                 using (var b = new SolidBrush(Color.White))
                     g.DrawString(((int)Math.Round(UiScale * 100)).ToString() + " %", fPct, b, new RectangleF(208, 10, 50, 34), sfR);
 
                 // divider
-                using (var pen = new Pen(Color.FromArgb(62, 62, 62), 1f)) g.DrawLine(pen, 14, 48, PW - 14, 48);
+                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 14, 48, PW - 14, 48);
 
                 // position row: label + 6 mini screen buttons (order: top-left, top-right, bottom-right, bottom-left, bottom-center, top-center)
                 using (var sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
-                using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                using (var b = new SolidBrush(LabelColor))
                     g.DrawString(LabelPosition, fLabel, b, new RectangleF(14, PosY0, 70, PosH), sf2);
 
-                Color accent = Color.FromArgb(180, 142, 173);
+                Color accent = AccentColor;
                 for (int i = 0; i < PosKeys.Length; i++)
                 {
                     float bx = PosX0 + i * PosStep, by = PosY0;
                     bool sel = (i == UiPos), hov = (i == hoverPos);
                     RectangleF br = new RectangleF(bx + 0.5f, by + 0.5f, PosW - 1f, PosH - 1f);
                     using (var p = Rounded(br, 6f))
-                    using (var b = new SolidBrush(sel ? accent : (hov ? Color.FromArgb(68, 68, 68) : Color.FromArgb(54, 54, 54))))
+                    using (var b = new SolidBrush(sel ? accent : (hov ? Glass.Tint(40, 68) : Glass.Tint(24, 54))))
                         g.FillPath(b, p);
-                    if (sel) using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(214, 184, 208), 1f)) g.DrawPath(pen, p);
+                    if (sel) using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+                    else if (Glass.Enabled) using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(34, 255, 255, 255), 1f)) g.DrawPath(pen, p);
 
                     float sx = bx + 5f, sy = by + 7f, sw = 16f, sh = 11f;
                     Color gc = sel ? Color.White : Color.FromArgb(205, 205, 205);
@@ -321,9 +333,9 @@ namespace VoluHUD
                 }
 
                 // divider + volume step row (how much one volume key press moves the volume: 1 / 2 / 5 / 10 %)
-                using (var pen = new Pen(Color.FromArgb(62, 62, 62), 1f)) g.DrawLine(pen, 14, 96, PW - 14, 96);
+                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 14, 96, PW - 14, 96);
                 using (var sf3 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
-                using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                using (var b = new SolidBrush(LabelColor))
                     g.DrawString(LabelStep, fLabel, b, new RectangleF(14, StepY0, 70, OptH), sf3);
                 for (int i = 0; i < StepVals.Length; i++)
                 {
@@ -332,9 +344,9 @@ namespace VoluHUD
                 }
 
                 // divider + volume curve row: Windows (linear, same as Windows) vs dB (logarithmic -60..0 dB)
-                using (var pen = new Pen(Color.FromArgb(62, 62, 62), 1f)) g.DrawLine(pen, 14, 144, PW - 14, 144);
+                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 14, 144, PW - 14, 144);
                 using (var sf4 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
-                using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                using (var b = new SolidBrush(LabelColor))
                     g.DrawString(LabelCurve, fLabel, b, new RectangleF(14, CurveY0, 70, OptH), sf4);
                 for (int i = 0; i < CurveKeys.Length; i++)
                 {
@@ -342,17 +354,24 @@ namespace VoluHUD
                     DrawOption(g, bx, CurveY0, CurveW, OptH, i == UiCurve, i == hoverCurve, CurveNames[i]);
                 }
 
+                // divider + glass row: toggle for the frosted glass effect (off = plain translucent surface)
+                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 14, 192, PW - 14, 192);
+                using (var sfG = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
+                using (var b = new SolidBrush(LabelColor))
+                    g.DrawString(LabelGlass, fLabel, b, new RectangleF(14, GlassY0, 70, OptH), sfG);
+                DrawOption(g, GlassX0, GlassY0, ToggleW, OptH, UiGlass, hoverGlass, UiGlass ? ToggleOn : ToggleOff);
+
                 // divider + startup row: single toggle button ("Off"/"On", Czech "Vypnuto"/"Zapnuto") for the HKCU Run entry
-                using (var pen = new Pen(Color.FromArgb(62, 62, 62), 1f)) g.DrawLine(pen, 14, 192, PW - 14, 192);
+                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 14, 240, PW - 14, 240);
                 using (var sf5 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
-                using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                using (var b = new SolidBrush(LabelColor))
                     g.DrawString(LabelStart, fLabel, b, new RectangleF(14, StartY0, 70, OptH), sf5);
                 DrawOption(g, StartX0, StartY0, ToggleW, OptH, UiStartup, hoverStart, UiStartup ? ToggleOn : ToggleOff);
 
                 // divider + updates row: toggle for the one-time update check on startup + accent button [vX.Y.Z] when an update exists
-                using (var pen = new Pen(Color.FromArgb(62, 62, 62), 1f)) g.DrawLine(pen, 14, 240, PW - 14, 240);
+                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 14, 288, PW - 14, 288);
                 using (var sf6 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
-                using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                using (var b = new SolidBrush(LabelColor))
                     g.DrawString(LabelUpdates, fLabel, b, new RectangleF(14, UpdY0, 70, OptH), sf6);
                 DrawOption(g, UpdX0, UpdY0, ToggleW, OptH, UiUpdateCheck, hoverUpdCheck, UiUpdateCheck ? ToggleOn : ToggleOff);
                 if (UpdateAvailable && UpdateTag.Length > 0)
