@@ -1,4 +1,4 @@
-﻿// About VoluHUD window: version, description, license, GitHub/release links and live update-check status.
+// About VoluHUD window: version, description, license, GitHub/release links and live update-check status.
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -174,10 +174,10 @@ namespace VoluHUD
         static Rectangle RCloseBtn { get { return new Rectangle(AW - 20 - 92, 242, 92, 32); } }
         static Rectangle RHeader { get { return new Rectangle(0, 0, AW, 56); } }
         static bool InRect(int x, int y, Rectangle r) { return x >= r.X && x < r.Right && y >= r.Y && y < r.Bottom; }
-        static Color LabelColor { get { return Glass.Enabled ? Color.FromArgb(228, 230, 238) : Color.FromArgb(214, 214, 214); } }
+        static Color LabelColor { get { return Color.FromArgb(214, 214, 214); } }
         static Color MutedColor { get { return Color.FromArgb(198, 200, 210); } }
         static Color AccentColor { get { return Color.FromArgb(190, 156, 184); } }
-        static Color CloseHoverColor { get { return Glass.Enabled ? Color.FromArgb(150, 196, 70, 76) : Color.FromArgb(132, 58, 62); } }
+        static Color CloseHoverColor { get { return Color.FromArgb(132, 58, 62); } }
 
         int HitTest(int x, int y)
         {
@@ -246,10 +246,10 @@ namespace VoluHUD
         static void DrawPill(Graphics g, Rectangle r, bool hov, Color fill, bool border)
         {
             RectangleF br = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
-            using (var p = Glass.Rounded(br, 7f))
+            using (var p = Surface.Rounded(br, 7f))
             using (var b = new SolidBrush(fill)) g.FillPath(b, p);
             if (border)
-                using (var p = Glass.Rounded(br, 7f))
+                using (var p = Surface.Rounded(br, 7f))
                 using (var pen = new Pen(Color.FromArgb(hov ? 170 : 70, 255, 255, 255), 1f)) g.DrawPath(pen, p);
         }
         void DrawButton(Graphics g, Rectangle r, bool hov, string text, Color fill, Color fillHover, Color textColor)
@@ -272,7 +272,7 @@ namespace VoluHUD
         {
             if (!showFocus) return;
             RectangleF fr = new RectangleF(r.X - 2.5f, r.Y - 2.5f, r.Width + 5f, r.Height + 5f);
-            using (var p = Glass.Rounded(fr, 9f))
+            using (var p = Surface.Rounded(fr, 9f))
             using (var pen = new Pen(Color.FromArgb(225, 240, 232, 250), 1.8f)) g.DrawPath(pen, p);
         }
 
@@ -296,13 +296,13 @@ namespace VoluHUD
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, AW - 1f, AH - 1f), 14f, 0, false);
+                Surface.FillSurface(g, new RectangleF(0.5f, 0.5f, AW - 1f, AH - 1f), 14f, 0, false);
 
                 // header: app icon + title + version
                 if (iconBmp != null) g.DrawImage(iconBmp, new Rectangle(18, 12, 32, 32));
                 else
                 {
-                    using (var p = Glass.Rounded(new RectangleF(18, 12, 32, 32), 8f))
+                    using (var p = Surface.Rounded(new RectangleF(18, 12, 32, 32), 8f))
                     using (var b = new SolidBrush(AccentColor)) g.FillPath(b, p);
                 }
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
@@ -313,10 +313,10 @@ namespace VoluHUD
                         g.DrawString(VersionText, fSub, b, new RectangleF(60, 30, 240, 16), sf);
                 }
                 if (hover == HClose)
-                    using (var p = Glass.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
+                    using (var p = Surface.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
                     using (var b = new SolidBrush(CloseHoverColor)) g.FillPath(b, p);
                 DrawX(g, RClose.X + RClose.Width / 2, RClose.Y + RClose.Height / 2, hover == HClose ? Color.White : LabelColor);
-                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 20, 58, AW - 20, 58);
+                using (var pen = new Pen(Surface.Gray(62), 1f)) g.DrawLine(pen, 20, 58, AW - 20, 58);
 
                 // description (word-wrapped) + license line
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Near, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter })
@@ -327,11 +327,11 @@ namespace VoluHUD
                     g.DrawString(LicenseText, fSmall, b, new RectangleF(20, 112, AW - 40, 18), sf);
 
                 // link buttons
-                Color pillFill = Glass.Tint(24, 54), pillHover = Glass.Tint(46, 68);
+                Color pillFill = Surface.Gray(54), pillHover = Surface.Gray(68);
                 DrawButton(g, RRepo, hover == HRepo, BtnGitHub, pillFill, pillHover, LabelColor);
                 DrawButton(g, RReleases, hover == HReleases, BtnReleases, pillFill, pillHover, LabelColor);
 
-                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 20, 190, AW - 20, 190);
+                using (var pen = new Pen(Surface.Gray(62), 1f)) g.DrawLine(pen, 20, 190, AW - 20, 190);
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
                 using (var b = new SolidBrush(AccentColor))
                     g.DrawString(HeadingUpdates, fHeading, b, new RectangleF(20, 200, 200, 14), sf);
@@ -343,7 +343,7 @@ namespace VoluHUD
                 else if (UpdateState == 3)
                 {
                     status = string.Format(StatusAvailable, UpdateTag);
-                    statusColor = Glass.Enabled ? Color.FromArgb(226, 204, 224) : Color.FromArgb(220, 200, 220);
+                    statusColor = Color.FromArgb(220, 200, 220);
                 }
                 else if (UpdateState == 4) { status = string.Format(StatusFailed, UpdateDetail); statusColor = Color.FromArgb(240, 170, 170); }
                 else { status = StatusUnknown; }
@@ -358,7 +358,7 @@ namespace VoluHUD
                     DrawButton(g, RCheck, hover == HCheck, btnText, AccentColor, Color.FromArgb(192, 158, 186), Color.White);
                 else
                     DrawButton(g, RCheck, hover == HCheck && UpdateState != 1, btnText,
-                        UpdateState == 1 ? Glass.Tint(16, 46) : pillFill,
+                        UpdateState == 1 ? Surface.Gray(46) : pillFill,
                         pillHover,
                         UpdateState == 1 ? MutedColor : LabelColor);
                 DrawButton(g, RCloseBtn, hover == HCloseBtn, BtnClose, pillFill, pillHover, LabelColor);

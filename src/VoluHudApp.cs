@@ -1,4 +1,4 @@
-// VoluHUD application logic (ported from the v1.x PowerShell script): message loop + frame animation,
+// VoluHUD application logic (ported from the 0.1/0.2 PowerShell script): message loop + frame animation,
 // media state polling (SMTC), volume keys/curve/step, settings panel callbacks, one-time update check.
 using System;
 using System.Collections.Generic;
@@ -89,8 +89,6 @@ namespace VoluHUD
         string volCurve = "windows"; // 'windows' = linear scalar (same curve as Windows), 'db' = logarithmic -60..0 dB
         bool volInit = false;
         double nextVolPoll = 0, lastVolLogAt = -1000.0;
-
-        bool volGlass = true; // glass appearance (false = plain translucent surface)
 
         // update check (notify only; one coordinator + one atomic result)
         bool volUpdateCheck = true;
@@ -227,7 +225,6 @@ namespace VoluHUD
             volStep = s.Step;
             volCurve = s.Curve;
             volUpdateCheck = s.UpdateCheck;
-            volGlass = s.Glass;
             volLanguage = SettingsStore.NormalizeLanguage(s.Language) ?? "auto";
             savedLanguage = volLanguage;
             if (!SettingsPanelForm.IsValidStep(volStep)) volStep = 2;
@@ -239,7 +236,7 @@ namespace VoluHUD
         bool SaveSettings()
         {
             string err;
-            bool ok = SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volGlass, volLanguage, out err);
+            bool ok = SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volLanguage, out err);
             if (!ok) Log("settings save failed: " + err);
             if (panel != null) panel.SetSaveFailed(!ok);
             return ok;
@@ -251,7 +248,6 @@ namespace VoluHUD
             panel.SetPos(positionIdx);
             panel.SetStep(volStep);
             panel.SetCurve(SettingsPanelForm.CurveToIndex(volCurve));
-            panel.SetGlass(volGlass);
             panel.SetStartup(Autostart.IsEnabled());
             panel.SetUpdateCheck(volUpdateCheck);
             panel.SetLanguage(volLanguage, uiLang);
@@ -260,7 +256,6 @@ namespace VoluHUD
         }
         void ApplySettingsToForms()
         {
-            Glass.Enabled = volGlass;
             card.HudAtTop = positionKey.StartsWith("top-", StringComparison.Ordinal);
             card.SetScale(scale);
             SyncPanelValues();
@@ -301,17 +296,18 @@ namespace VoluHUD
 
                 ApplySettingsToForms();
                 // first start / migration / incomplete stores: write normalized values to both stores.
-                // When both already hold all seven values, leave them untouched (no rewriting on every start).
-                if (!SettingsStore.IsComplete())
+                // When both already hold all six values, leave them untouched (no rewriting on every start);
+                // one rewrite happens when older versions left the obsolete appearance value behind.
+                if (!SettingsStore.IsComplete() || SettingsStore.HasObsoleteValues())
                 {
                     string serr;
-                    if (!SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volGlass, volLanguage, out serr))
+                    if (!SettingsStore.Save(scale, positionKey, volStep, volCurve, volUpdateCheck, volLanguage, out serr))
                         Log("settings migration save failed: " + serr);
                 }
                 try { Uninstaller.RefreshIfOwned(Program.ExePath); } catch { }
-                Log(string.Format(Inv, "settings: scale={0}, position={1}, step={2}%, curve={3}, lang={4} (saved={5}), startup={6}, updatecheck={7}, glass={8}",
+                Log(string.Format(Inv, "settings: scale={0}, position={1}, step={2}%, curve={3}, lang={4} (saved={5}), startup={6}, updatecheck={7}",
                     (scale * 100.0).ToString("0", Inv) + "%", positionKey, volStep, volCurve, uiLang, savedLanguage,
-                    Autostart.IsEnabled() ? "on" : "off", volUpdateCheck ? "on" : "off", volGlass ? "on" : "off"));
+                    Autostart.IsEnabled() ? "on" : "off", volUpdateCheck ? "on" : "off"));
 
                 WireEvents();
                 SetupTray();
@@ -585,7 +581,7 @@ namespace VoluHUD
                 scale = 1.0;
                 positionKey = "bottom-center"; positionIdx = 4;
                 volStep = 2; volCurve = "windows";
-                volUpdateCheck = true; volGlass = true;
+                volUpdateCheck = true;
                 volLanguage = "auto"; savedLanguage = "auto";
                 // autostart (HKCU Run entry) is system state, not a setting: left untouched
                 ApplyLanguage(Localization.AutoLang());
@@ -964,24 +960,6 @@ namespace VoluHUD
                     vol.DbMode = (volCurve == "db");
                     vol.SetState((float)pNow, volMute);
                     Log("volume curve -> " + volCurve + " (now " + GetVolumeReadout(pNow) + ", scalar " + lvNow.ToString("F3", Inv) + ")");
-                }
-                catch { }
-            };
-            panel.OnGlassToggled = delegate(bool on)
-            {
-                try
-                {
-                    volGlass = on;
-                    Glass.Enabled = on;
-                    hoverHoldUntil = sw.Elapsed.TotalMilliseconds + 1500.0;
-                    try { card.Render(); } catch { }
-                    try { vol.Render(); } catch { }
-                    try { panel.Render(); } catch { }
-                    try { if (about != null) about.Render(); } catch { }
-                    try { if (confirmDlg != null) confirmDlg.Render(); } catch { }
-                    try { if (uninstallDlg != null) uninstallDlg.Render(); } catch { }
-                    SaveSettings();
-                    Log("appearance -> " + (on ? "glass" : "plain"));
                 }
                 catch { }
             };
@@ -1503,7 +1481,7 @@ namespace VoluHUD
             bool osdAppeared = (vis && !wasVis);
             wasVis = vis;
             bool linger = (now < leaveUntil);
-            // while the Settings window is open the HUD stays visible as a live preview of size/position/glass changes
+            // while the Settings window is open the HUD stays visible as a live preview of size/position changes
             bool want = vis || (now < forceUntil) || held || linger || settingsShown;
             if (logFile.Length > 0)
             {

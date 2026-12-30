@@ -154,9 +154,9 @@ namespace VoluHUD
         static Rectangle RConfirm { get { return new Rectangle(276, 222, 124, 32); } }
         static Rectangle RHeader { get { return new Rectangle(0, 0, UW, 58); } }
         static bool InRect(int x, int y, Rectangle r) { return x >= r.X && x < r.Right && y >= r.Y && y < r.Bottom; }
-        static Color LabelColor { get { return Glass.Enabled ? Color.FromArgb(228, 230, 238) : Color.FromArgb(214, 214, 214); } }
+        static Color LabelColor { get { return Color.FromArgb(214, 214, 214); } }
         static Color MutedColor { get { return Color.FromArgb(200, 202, 212); } }
-        static Color CloseHoverColor { get { return Glass.Enabled ? Color.FromArgb(150, 196, 70, 76) : Color.FromArgb(132, 58, 62); } }
+        static Color CloseHoverColor { get { return Color.FromArgb(132, 58, 62); } }
 
         int HitTest(int x, int y)
         {
@@ -223,10 +223,10 @@ namespace VoluHUD
         static void DrawPill(Graphics g, Rectangle r, bool hov, Color fill, bool border)
         {
             RectangleF br = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
-            using (var p = Glass.Rounded(br, 7f))
+            using (var p = Surface.Rounded(br, 7f))
             using (var b = new SolidBrush(fill)) g.FillPath(b, p);
             if (border)
-                using (var p = Glass.Rounded(br, 7f))
+                using (var p = Surface.Rounded(br, 7f))
                 using (var pen = new Pen(Color.FromArgb(hov ? 170 : 70, 255, 255, 255), 1f)) g.DrawPath(pen, p);
         }
         void DrawButton(Graphics g, Rectangle r, bool hov, string text, Color fill, Color fillHover, Color textColor)
@@ -240,7 +240,7 @@ namespace VoluHUD
         {
             if (!showFocus) return;
             RectangleF fr = new RectangleF(r.X - 2.5f, r.Y - 2.5f, r.Width + 5f, r.Height + 5f);
-            using (var p = Glass.Rounded(fr, 9f))
+            using (var p = Surface.Rounded(fr, 9f))
             using (var pen = new Pen(Color.FromArgb(225, 240, 232, 250), 1.8f)) g.DrawPath(pen, p);
         }
 
@@ -263,16 +263,16 @@ namespace VoluHUD
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, UW - 1f, UH - 1f), 14f, 0, false);
+                Surface.FillSurface(g, new RectangleF(0.5f, 0.5f, UW - 1f, UH - 1f), 14f, 0, false);
 
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                 using (var b = new SolidBrush(Color.White))
                     g.DrawString(TitleText, fTitle, b, new RectangleF(20, 12, UW - 72, 28), sf);
                 if (hover == HClose)
-                    using (var p = Glass.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
+                    using (var p = Surface.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
                     using (var b = new SolidBrush(CloseHoverColor)) g.FillPath(b, p);
                 DrawX(g, RClose.X + RClose.Width / 2, RClose.Y + RClose.Height / 2, hover == HClose ? Color.White : LabelColor);
-                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 20, 52, UW - 20, 52);
+                using (var pen = new Pen(Surface.Gray(62), 1f)) g.DrawLine(pen, 20, 52, UW - 20, 52);
 
                 // explanation text, word-wrapped
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Near, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter })
@@ -280,13 +280,10 @@ namespace VoluHUD
                     g.DrawString(BodyText, fBody, b, new RectangleF(20, 66, UW - 40, 86), sf);
 
                 // checkbox row
-                if (hover == HCheck)
-                    using (var p = Glass.Rounded(new RectangleF(RCheckRow.X, RCheckRow.Y, RCheckRow.Width, RCheckRow.Height), 6f))
-                    using (var b = new SolidBrush(Glass.Tint(18, 0))) { if (Glass.Enabled) g.FillPath(b, p); }
                 Rectangle cb = RCheckBox;
                 if (DeleteSettings)
                 {
-                    using (var p = Glass.Rounded(new RectangleF(cb.X, cb.Y, cb.Width, cb.Height), 5f))
+                    using (var p = Surface.Rounded(new RectangleF(cb.X, cb.Y, cb.Width, cb.Height), 5f))
                     using (var b = new SolidBrush(Color.FromArgb(172, 136, 166))) g.FillPath(b, p);
                     using (var p = new Pen(Color.White, 2f))
                     {
@@ -297,21 +294,21 @@ namespace VoluHUD
                 }
                 else
                 {
-                    using (var p = Glass.Rounded(new RectangleF(cb.X + 0.5f, cb.Y + 0.5f, cb.Width - 1f, cb.Height - 1f), 5f))
-                    using (var b = new SolidBrush(Glass.Tint(22, 48))) g.FillPath(b, p);
-                    using (var p = Glass.Rounded(new RectangleF(cb.X + 0.5f, cb.Y + 0.5f, cb.Width - 1f, cb.Height - 1f), 5f))
+                    using (var p = Surface.Rounded(new RectangleF(cb.X + 0.5f, cb.Y + 0.5f, cb.Width - 1f, cb.Height - 1f), 5f))
+                    using (var b = new SolidBrush(Surface.Gray(48))) g.FillPath(b, p);
+                    using (var p = Surface.Rounded(new RectangleF(cb.X + 0.5f, cb.Y + 0.5f, cb.Width - 1f, cb.Height - 1f), 5f))
                     using (var pen = new Pen(Color.FromArgb(hover == HCheck ? 150 : 76, 255, 255, 255), 1f)) g.DrawPath(pen, p);
                 }
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                 using (var b = new SolidBrush(LabelColor))
                     g.DrawString(CheckText, fCheck, b, new RectangleF(50, RCheckRow.Y, UW - 70, RCheckRow.Height), sf);
 
-                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 20, 204, UW - 20, 204);
+                using (var pen = new Pen(Surface.Gray(62), 1f)) g.DrawLine(pen, 20, 204, UW - 20, 204);
 
-                Color pillFill = Glass.Tint(24, 54), pillHover = Glass.Tint(46, 68);
+                Color pillFill = Surface.Gray(54), pillHover = Surface.Gray(68);
                 DrawButton(g, RCancel, hover == HCancel, BtnCancel, pillFill, pillHover, LabelColor);
-                Color dangerFill = Glass.Enabled ? Color.FromArgb(176, 196, 70, 76) : Color.FromArgb(150, 58, 62);
-                Color dangerHover = Glass.Enabled ? Color.FromArgb(214, 208, 78, 84) : Color.FromArgb(178, 66, 70);
+                Color dangerFill = Color.FromArgb(150, 58, 62);
+                Color dangerHover = Color.FromArgb(178, 66, 70);
                 DrawButton(g, RConfirm, hover == HConfirm, BtnUninstall, dangerFill, dangerHover, Color.White);
 
                 if (showFocus)

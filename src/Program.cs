@@ -68,7 +68,7 @@ namespace VoluHUD
     static class Program
     {
         public const string AppName = "VoluHUD";
-        public const string Version = "3.0.0";
+        public const string Version = "0.6.0";
         public const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         public const string RunValueName = "VoluHUD";
         public const string LegacyRunValueName = "Volume2MediaOsdHelper";
@@ -282,7 +282,7 @@ namespace VoluHUD
             return ok ? 0 : 1;
         }
 
-        // v1.x extracted its helper script to %LOCALAPPDATA%\VoluHUD\VoluHUD.ps1; v2/v3 no longer need it.
+        // 0.1/0.2 extracted a helper script to %LOCALAPPDATA%\VoluHUD\VoluHUD.ps1; 0.3+ no longer needs it.
         // Selective cleanup only: never deletes the folder recursively and never touches legacy Volume2MediaHelper data.
         public static void CleanupLegacyHelper()
         {

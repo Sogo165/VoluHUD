@@ -49,7 +49,7 @@ namespace VoluHUD
             return string.Format("{0}:{1:00}", (int)ts.TotalMinutes, ts.Seconds);
         }
 
-        // Downloads the thumbnail into a 128x128 bitmap (same cover cache size as v1.x).
+        // Downloads the thumbnail into a 128x128 bitmap (same cover cache size as 0.1/0.2).
         public static Image DecodeCover(IRandomAccessStreamReference thumb)
         {
             if (thumb == null) return null;

@@ -1,4 +1,4 @@
-// Win32 / CoreAudio / keyboard hook / layered-window primitives (moved from the v1.x inline C# helper).
+// Win32 / CoreAudio / keyboard hook / layered-window primitives (moved from the 0.1/0.2 inline C# helper).
 using System;
 using System.Collections.Generic;
 using System.Drawing;

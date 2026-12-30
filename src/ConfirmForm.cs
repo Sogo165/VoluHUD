@@ -1,4 +1,4 @@
-﻿// Small confirmation dialog (used for the "Reset all settings?" confirmation).
+// Small confirmation dialog (used for the "Reset all settings?" confirmation).
 // Default focus is Cancel; Tab/Left/Right switch buttons, Enter/Space activate, Esc cancels.
 using System;
 using System.Drawing;
@@ -12,7 +12,7 @@ namespace VoluHUD
     {
         public const int CW = 400, CH = 200;
         public static string TitleText = "Reset settings";
-        public static string BodyText = "Reset all VoluHUD settings to their defaults? Size, position, volume, glass, update check and language go back to defaults. Autostart stays as it is.";
+        public static string BodyText = "Reset all VoluHUD settings to their defaults? Size, position, volume, update check and language go back to defaults. Autostart stays as it is.";
         public static string BtnCancel = "Cancel", BtnConfirm = "Reset";
 
         public Action OnCancel;
@@ -33,13 +33,13 @@ namespace VoluHUD
             if (lang == "cs")
             {
                 TitleText = "Obnovit v\u00FDchoz\u00ED nastaven\u00ED";
-                BodyText = "Obnovit v\u0161echna nastaven\u00ED VoluHUD na v\u00FDchoz\u00ED hodnoty? Velikost, poloha, hlasitost, sklo, kontrola aktualizac\u00ED i jazyk se vr\u00E1t\u00ED na v\u00FDchoz\u00ED hodnoty. Automatick\u00E9 spou\u0161t\u011Bn\u00ED z\u016Fstane tak, jak je.";
+                BodyText = "Obnovit v\u0161echna nastaven\u00ED VoluHUD na v\u00FDchoz\u00ED hodnoty? Velikost, poloha, hlasitost, kontrola aktualizac\u00ED i jazyk se vr\u00E1t\u00ED na v\u00FDchoz\u00ED hodnoty. Automatick\u00E9 spou\u0161t\u011Bn\u00ED z\u016Fstane tak, jak je.";
                 BtnCancel = "Zru\u0161it"; BtnConfirm = "Obnovit";
             }
             else
             {
                 TitleText = "Reset settings";
-                BodyText = "Reset all VoluHUD settings to their defaults? Size, position, volume, glass, update check and language go back to defaults. Autostart stays as it is.";
+                BodyText = "Reset all VoluHUD settings to their defaults? Size, position, volume, update check and language go back to defaults. Autostart stays as it is.";
                 BtnCancel = "Cancel"; BtnConfirm = "Reset";
             }
         }
@@ -81,7 +81,7 @@ namespace VoluHUD
             }
             if (mods == Keys.None && (k == Keys.Enter || k == Keys.Space))
             {
-                showFocus = true;
+                if (focus >= 0) showFocus = true;
                 if (focus == 1) Confirm(); else Cancel();
                 return true;
             }
@@ -130,9 +130,9 @@ namespace VoluHUD
         static Rectangle RConfirm { get { return new Rectangle(252, 152, 128, 32); } }
         static Rectangle RHeader { get { return new Rectangle(0, 0, CW, 52); } }
         static bool InRect(int x, int y, Rectangle r) { return x >= r.X && x < r.Right && y >= r.Y && y < r.Bottom; }
-        static Color LabelColor { get { return Glass.Enabled ? Color.FromArgb(228, 230, 238) : Color.FromArgb(214, 214, 214); } }
+        static Color LabelColor { get { return Color.FromArgb(214, 214, 214); } }
         static Color MutedColor { get { return Color.FromArgb(200, 202, 212); } }
-        static Color CloseHoverColor { get { return Glass.Enabled ? Color.FromArgb(150, 196, 70, 76) : Color.FromArgb(132, 58, 62); } }
+        static Color CloseHoverColor { get { return Color.FromArgb(132, 58, 62); } }
 
         int HitTest(int x, int y)
         {
@@ -197,10 +197,10 @@ namespace VoluHUD
         static void DrawPill(Graphics g, Rectangle r, Color fill, bool border)
         {
             RectangleF br = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
-            using (var p = Glass.Rounded(br, 7f))
+            using (var p = Surface.Rounded(br, 7f))
             using (var b = new SolidBrush(fill)) g.FillPath(b, p);
             if (border)
-                using (var p = Glass.Rounded(br, 7f))
+                using (var p = Surface.Rounded(br, 7f))
                 using (var pen = new Pen(Color.FromArgb(70, 255, 255, 255), 1f)) g.DrawPath(pen, p);
         }
         void DrawButton(Graphics g, Rectangle r, bool hov, string text, Color fill, Color fillHover, Color textColor)
@@ -214,7 +214,7 @@ namespace VoluHUD
         {
             if (!showFocus) return;
             RectangleF fr = new RectangleF(r.X - 2.5f, r.Y - 2.5f, r.Width + 5f, r.Height + 5f);
-            using (var p = Glass.Rounded(fr, 9f))
+            using (var p = Surface.Rounded(fr, 9f))
             using (var pen = new Pen(Color.FromArgb(225, 240, 232, 250), 1.8f)) g.DrawPath(pen, p);
         }
 
@@ -236,29 +236,29 @@ namespace VoluHUD
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, CW - 1f, CH - 1f), 14f, 0, false);
+                Surface.FillSurface(g, new RectangleF(0.5f, 0.5f, CW - 1f, CH - 1f), 14f, 0, false);
 
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                 using (var b = new SolidBrush(Color.White))
                     g.DrawString(TitleText, fTitle, b, new RectangleF(20, 12, CW - 72, 28), sf);
                 if (hover == HClose)
-                    using (var p = Glass.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
+                    using (var p = Surface.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
                     using (var b = new SolidBrush(CloseHoverColor)) g.FillPath(b, p);
                 DrawX(g, RClose.X + RClose.Width / 2, RClose.Y + RClose.Height / 2, hover == HClose ? Color.White : LabelColor);
-                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 20, 52, CW - 20, 52);
+                using (var pen = new Pen(Surface.Gray(62), 1f)) g.DrawLine(pen, 20, 52, CW - 20, 52);
 
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Near, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter })
                 using (var b = new SolidBrush(MutedColor))
                     g.DrawString(BodyText, fBody, b, new RectangleF(20, 66, CW - 40, 74), sf);
 
-                using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 20, 138, CW - 20, 138);
+                using (var pen = new Pen(Surface.Gray(62), 1f)) g.DrawLine(pen, 20, 138, CW - 20, 138);
 
-                Color pillFill = Glass.Tint(24, 54), pillHover = Glass.Tint(46, 68);
+                Color pillFill = Surface.Gray(54), pillHover = Surface.Gray(68);
                 DrawButton(g, RCancel, hover == HCancel, BtnCancel, pillFill, pillHover, LabelColor);
                 Color accent = Color.FromArgb(172, 136, 166);
                 DrawButton(g, RConfirm, hover == HConfirm, BtnConfirm, accent, Color.FromArgb(192, 158, 186), Color.White);
-                DrawFocus(g, RCancel);
-                DrawFocus(g, RConfirm);
+                if (focus == 0) DrawFocus(g, RCancel);
+                else if (focus == 1) DrawFocus(g, RConfirm);
             }
             Layered.Apply(Handle, buf, Left, Top, 1.0);
         }

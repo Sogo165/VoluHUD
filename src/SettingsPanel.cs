@@ -1,5 +1,5 @@
-// VoluHUD Settings window: standalone bordered layered glass window (420x528), independent of the HUD card.
-// Sections: APPEARANCE (Size, Position, Glass), VOLUME (Step, Curve), SYSTEM (Startup, Updates, Language),
+// VoluHUD Settings window: standalone bordered translucent window (420x486), independent of the HUD card.
+// Sections: APPEARANCE (Size, Position), VOLUME (Step, Curve), SYSTEM (Startup, Updates, Language),
 // footer (About, Open folder, Reset, Uninstall) + automatic-save status line.
 // Keyboard: Tab/Shift+Tab move focus, arrows change the focused control, Space/Enter activate, Esc/Alt+F4 close.
 using System;
@@ -12,7 +12,7 @@ namespace VoluHUD
 {
     public class SettingsPanelForm : Form
     {
-        public const int PW = 420, PH = 528;
+        public const int PW = 420, PH = 486;
         public const double MinS = 0.8, MaxS = 1.6;
         public static readonly string[] PosKeys = { "top-left", "top-right", "bottom-right", "bottom-left", "bottom-center", "top-center" };
         public static readonly int[] StepVals = { 1, 2, 5, 10 };
@@ -22,8 +22,7 @@ namespace VoluHUD
         // localized texts
         public static string TitleText = "Settings";
         public static string HeadingAppearance = "APPEARANCE", HeadingVolume = "VOLUME", HeadingSystem = "SYSTEM";
-        public static string LabelSize = "Size", LabelPosition = "Position", LabelGlass = "Glass";
-        public static string DescGlass = "Frosted translucent look";
+        public static string LabelSize = "Size", LabelPosition = "Position";
         public static string LabelStep = "Step", LabelCurve = "Curve";
         public static string LabelStartup = "Startup", DescStartup = "Start with Windows";
         public static string LabelUpdates = "Updates", DescUpdates = "Check on startup";
@@ -40,7 +39,6 @@ namespace VoluHUD
         public int UiPos = 4;
         public int UiStep = 2;
         public int UiCurve = 0;
-        public bool UiGlass = true;
         public bool UiStartup = false;
         public bool UiUpdateCheck = true;
         public string UiLanguage = "auto"; // auto | cs | en
@@ -55,7 +53,6 @@ namespace VoluHUD
         public Action<int> OnPosChanged;
         public Action<int> OnStepChanged;
         public Action<int> OnCurveChanged;
-        public Action<bool> OnGlassToggled;
         public Action<bool> OnStartupToggled;
         public Action<bool> OnUpdateCheckToggled;
         public Action<string> OnLanguageChanged;
@@ -76,11 +73,11 @@ namespace VoluHUD
         Bitmap buf = null;
 
         // hit ids
-        const int HNone = 0, HClose = 1, HSlider = 2, HPos0 = 3, HGlass = 9, HStep0 = 10, HCurve0 = 14,
-            HStart = 16, HUpd = 17, HUpdateBtn = 18, HLang0 = 19, HAbout = 22, HFolder = 23, HReset = 24, HUninstall = 25;
+        const int HNone = 0, HClose = 1, HSlider = 2, HPos0 = 3, HStep0 = 9, HCurve0 = 13,
+            HStart = 15, HUpd = 16, HUpdateBtn = 17, HLang0 = 18, HAbout = 21, HFolder = 22, HReset = 23, HUninstall = 24;
         // focus groups
-        const int FScale = 0, FPos = 1, FGlass = 2, FStep = 3, FCurve = 4, FStart = 5, FUpd = 6, FLang = 7,
-            FAbout = 8, FFolder = 9, FReset = 10, FUninstall = 11, FCOUNT = 12;
+        const int FScale = 0, FPos = 1, FStep = 2, FCurve = 3, FStart = 4, FUpd = 5, FLang = 6,
+            FAbout = 7, FFolder = 8, FReset = 9, FUninstall = 10, FCOUNT = 11;
 
         public static void ApplyLanguage(string lang)
         {
@@ -88,8 +85,7 @@ namespace VoluHUD
             {
                 TitleText = "Nastaven\u00ED";
                 HeadingAppearance = "VZHLED"; HeadingVolume = "HLASITOST"; HeadingSystem = "SYST\u00C9M";
-                LabelSize = "Velikost"; LabelPosition = "Poloha"; LabelGlass = "Sklo";
-                DescGlass = "Rozost\u0159en\u00FD sklen\u011Bn\u00FD vzhled";
+                LabelSize = "Velikost"; LabelPosition = "Poloha";
                 LabelStep = "Krok"; LabelCurve = "K\u0159ivka";
                 LabelStartup = "Start"; DescStartup = "Spustit s Windows";
                 LabelUpdates = "Aktualizace"; DescUpdates = "Kontrolovat p\u0159i startu";
@@ -105,8 +101,7 @@ namespace VoluHUD
             {
                 TitleText = "Settings";
                 HeadingAppearance = "APPEARANCE"; HeadingVolume = "VOLUME"; HeadingSystem = "SYSTEM";
-                LabelSize = "Size"; LabelPosition = "Position"; LabelGlass = "Glass";
-                DescGlass = "Frosted translucent look";
+                LabelSize = "Size"; LabelPosition = "Position";
                 LabelStep = "Step"; LabelCurve = "Curve";
                 LabelStartup = "Startup"; DescStartup = "Start with Windows";
                 LabelUpdates = "Updates"; DescUpdates = "Check on startup";
@@ -188,7 +183,6 @@ namespace VoluHUD
         public void SetPos(int i) { if (i < 0) i = 0; if (i >= PosKeys.Length) i = PosKeys.Length - 1; UiPos = i; Render(); }
         public void SetStep(int pct) { if (!IsValidStep(pct)) pct = 2; UiStep = pct; Render(); }
         public void SetCurve(int i) { if (i < 0) i = 0; if (i >= CurveKeys.Length) i = CurveKeys.Length - 1; UiCurve = i; Render(); }
-        public void SetGlass(bool on) { UiGlass = on; Render(); }
         public void SetStartup(bool on) { UiStartup = on; Render(); }
         public void SetUpdateCheck(bool on) { UiUpdateCheck = on; Render(); }
         public void SetLanguage(string key, string effectiveLang)
@@ -230,22 +224,21 @@ namespace VoluHUD
         static Rectangle RHeader { get { return new Rectangle(0, 0, PW, 52); } }
         static Rectangle RSliderHit { get { return new Rectangle(122, 80, 204, 36); } }
         static Rectangle RTrack { get { return new Rectangle(130, 96, 180, 4); } }
-        static Rectangle RToggleGlass { get { return new Rectangle(130, 160, 84, 26); } }
-        static Rectangle RToggleStart { get { return new Rectangle(130, 339, 84, 26); } }
-        static Rectangle RToggleUpd { get { return new Rectangle(130, 375, 84, 26); } }
-        static Rectangle RUpdateBtn { get { return new Rectangle(224, 375, 96, 26); } }
-        static Rectangle RAbout { get { return new Rectangle(20, 480, 72, 32); } }
-        static Rectangle RFolder { get { return new Rectangle(96, 480, 110, 32); } }
-        static Rectangle RReset { get { return new Rectangle(210, 480, 70, 32); } }
-        static Rectangle RUninstall { get { return new Rectangle(284, 480, 116, 32); } }
+        static Rectangle RToggleStart { get { return new Rectangle(130, 297, 84, 26); } }
+        static Rectangle RToggleUpd { get { return new Rectangle(130, 333, 84, 26); } }
+        static Rectangle RUpdateBtn { get { return new Rectangle(224, 333, 96, 26); } }
+        static Rectangle RAbout { get { return new Rectangle(20, 438, 72, 32); } }
+        static Rectangle RFolder { get { return new Rectangle(96, 438, 110, 32); } }
+        static Rectangle RReset { get { return new Rectangle(210, 438, 70, 32); } }
+        static Rectangle RUninstall { get { return new Rectangle(284, 438, 116, 32); } }
         static Rectangle PosRect(int i) { return new Rectangle(130 + i * 31, 122, 28, 26); }
-        static Rectangle StepRect(int i) { return new Rectangle(130 + i * 48, 237, 44, 26); }
-        static Rectangle CurveRect(int i) { return new Rectangle(130 + i * 88, 273, 84, 26); }
+        static Rectangle StepRect(int i) { return new Rectangle(130 + i * 48, 195, 44, 26); }
+        static Rectangle CurveRect(int i) { return new Rectangle(130 + i * 88, 231, 84, 26); }
         static Rectangle LangRect(int i)
         {
-            if (i == 0) return new Rectangle(130, 411, 52, 26);
-            if (i == 1) return new Rectangle(186, 411, 72, 26);
-            return new Rectangle(262, 411, 68, 26);
+            if (i == 0) return new Rectangle(130, 369, 52, 26);
+            if (i == 1) return new Rectangle(186, 369, 72, 26);
+            return new Rectangle(262, 369, 68, 26);
         }
         static bool InRect(int x, int y, Rectangle r) { return x >= r.X && x < r.Right && y >= r.Y && y < r.Bottom; }
 
@@ -254,7 +247,6 @@ namespace VoluHUD
             if (InRect(x, y, RClose)) return HClose;
             if (InRect(x, y, RSliderHit)) return HSlider;
             for (int i = 0; i < PosKeys.Length; i++) if (InRect(x, y, PosRect(i))) return HPos0 + i;
-            if (InRect(x, y, RToggleGlass)) return HGlass;
             for (int i = 0; i < StepVals.Length; i++) if (InRect(x, y, StepRect(i))) return HStep0 + i;
             for (int i = 0; i < CurveKeys.Length; i++) if (InRect(x, y, CurveRect(i))) return HCurve0 + i;
             if (InRect(x, y, RToggleStart)) return HStart;
@@ -320,7 +312,6 @@ namespace VoluHUD
             UiLanguage = key; Render();
             var a = OnLanguageChanged; if (a != null) a(key);
         }
-        void ToggleGlass() { UiGlass = !UiGlass; Render(); var a = OnGlassToggled; if (a != null) a(UiGlass); }
         void ToggleStartup() { UiStartup = !UiStartup; Render(); var a = OnStartupToggled; if (a != null) a(UiStartup); }
         void ToggleUpdateCheck() { UiUpdateCheck = !UiUpdateCheck; Render(); var a = OnUpdateCheckToggled; if (a != null) a(UiUpdateCheck); }
         void CloseRequested() { var a = OnClose; if (a != null) a(); }
@@ -375,7 +366,6 @@ namespace VoluHUD
                 else EndKey();
             }
             else if (focus == FPos) SelectPos((UiPos + dir + PosKeys.Length) % PosKeys.Length);
-            else if (focus == FGlass) SetGlassKey(dir > 0);
             else if (focus == FStep)
             {
                 int idx = 0;
@@ -409,8 +399,7 @@ namespace VoluHUD
         void KeyActivate()
         {
             EnsureFocusForKeys();
-            if (focus == FGlass) ToggleGlass();
-            else if (focus == FStart) ToggleStartup();
+            if (focus == FStart) ToggleStartup();
             else if (focus == FUpd) ToggleUpdateCheck();
             else if (focus == FAbout) { var a = OnOpenAbout; if (a != null) a(); }
             else if (focus == FFolder) { var a = OnOpenFolder; if (a != null) a(); }
@@ -427,7 +416,6 @@ namespace VoluHUD
             else if (focus == FLang) SelectLanguage((LanguageToIndex(UiLanguage) + 1) % LanguageKeys.Length);
             else EndKey();
         }
-        void SetGlassKey(bool on) { if (UiGlass != on) ToggleGlass(); else EndKey(); }
         void SetStartupKey(bool on) { if (UiStartup != on) ToggleStartup(); else EndKey(); }
         void SetUpdateCheckKey(bool on) { if (UiUpdateCheck != on) ToggleUpdateCheck(); else EndKey(); }
         void EndKey() { if (IsHandleCreated && Visible) Render(); }
@@ -470,7 +458,6 @@ namespace VoluHUD
                     UpdateFromX(e.X);
                 }
                 else if (h >= HPos0 && h < HPos0 + PosKeys.Length) { focus = FPos; SelectPos(h - HPos0); }
-                else if (h == HGlass) { focus = FGlass; ToggleGlass(); }
                 else if (h >= HStep0 && h < HStep0 + StepVals.Length) { focus = FStep; SelectStep(h - HStep0); }
                 else if (h >= HCurve0 && h < HCurve0 + CurveKeys.Length) { focus = FCurve; SelectCurve(h - HCurve0); }
                 else if (h == HStart) { focus = FStart; ToggleStartup(); }
@@ -513,31 +500,30 @@ namespace VoluHUD
 
         // ---------- painting ----------
 
-        static Color LabelColor { get { return Glass.Enabled ? Color.FromArgb(224, 227, 235) : Color.FromArgb(210, 210, 210); } }
-        static Color MutedColor { get { return Glass.Enabled ? Color.FromArgb(178, 181, 194) : Color.FromArgb(160, 160, 160); } }
+        static Color LabelColor { get { return Color.FromArgb(210, 210, 210); } }
+        static Color MutedColor { get { return Color.FromArgb(160, 160, 160); } }
         static Color AccentColor { get { return Color.FromArgb(172, 136, 166); } }
         static Color WarningColor { get { return Color.FromArgb(244, 150, 150); } }
-        static Color CloseHoverColor { get { return Glass.Enabled ? Color.FromArgb(150, 196, 70, 76) : Color.FromArgb(132, 58, 62); } }
+        static Color CloseHoverColor { get { return Color.FromArgb(132, 58, 62); } }
 
         void DrawOption(Graphics g, Rectangle r, bool sel, bool hov, string text)
         {
             Color accent = AccentColor;
             RectangleF br = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
-            using (var p = Glass.Rounded(br, 6f))
-            using (var b = new SolidBrush(sel ? accent : (hov ? Glass.Tint(40, 68) : Glass.Tint(24, 54))))
+            using (var p = Surface.Rounded(br, 6f))
+            using (var b = new SolidBrush(sel ? accent : (hov ? Surface.Gray(68) : Surface.Gray(54))))
                 g.FillPath(b, p);
-            if (sel) using (var p = Glass.Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(pen, p);
-            else if (Glass.Enabled) using (var p = Glass.Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(34, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+            if (sel) using (var p = Surface.Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(pen, p);
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
-            using (var b = new SolidBrush(sel ? Color.White : (Glass.Enabled ? Color.FromArgb(226, 228, 236) : Color.FromArgb(210, 210, 210))))
+            using (var b = new SolidBrush(sel ? Color.White : Color.FromArgb(210, 210, 210)))
                 g.DrawString(text, fBtn, b, new RectangleF(r.X + 2, r.Y, r.Width - 4, r.Height), sf);
         }
         void DrawButton(Graphics g, Rectangle r, bool hov, string text, Color fill, Color fillHover, Color textColor)
         {
             RectangleF br = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
-            using (var p = Glass.Rounded(br, 7f))
+            using (var p = Surface.Rounded(br, 7f))
             using (var b = new SolidBrush(hov ? fillHover : fill)) g.FillPath(b, p);
-            using (var p = Glass.Rounded(br, 7f))
+            using (var p = Surface.Rounded(br, 7f))
             using (var pen = new Pen(Color.FromArgb(hov ? 150 : 52, 255, 255, 255), 1f)) g.DrawPath(pen, p);
             using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
             using (var b = new SolidBrush(textColor))
@@ -572,13 +558,13 @@ namespace VoluHUD
         }
         void DrawDivider(Graphics g, int y)
         {
-            using (var pen = new Pen(Glass.Tint(44, 62), 1f)) g.DrawLine(pen, 20, y, PW - 20, y);
+            using (var pen = new Pen(Surface.Gray(62), 1f)) g.DrawLine(pen, 20, y, PW - 20, y);
         }
         void DrawFocusRing(Graphics g, Rectangle r)
         {
             if (!showFocus) return;
             RectangleF fr = new RectangleF(r.X - 2.5f, r.Y - 2.5f, r.Width + 5f, r.Height + 5f);
-            using (var p = Glass.Rounded(fr, 8.5f))
+            using (var p = Surface.Rounded(fr, 8.5f))
             using (var pen = new Pen(Color.FromArgb(225, 240, 232, 250), 1.8f)) g.DrawPath(pen, p);
         }
 
@@ -600,14 +586,14 @@ namespace VoluHUD
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                Glass.FillSurface(g, new RectangleF(0.5f, 0.5f, PW - 1f, PH - 1f), 14f, 0, false);
+                Surface.FillSurface(g, new RectangleF(0.5f, 0.5f, PW - 1f, PH - 1f), 14f, 0, false);
 
                 // header (draggable area, except the close button)
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
                 using (var b = new SolidBrush(Color.White))
                     g.DrawString(TitleText, fTitle, b, new RectangleF(20, 11, PW - 72, 30), sf);
                 if (hover == HClose)
-                    using (var p = Glass.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
+                    using (var p = Surface.Rounded(new RectangleF(RClose.X, RClose.Y, RClose.Width, RClose.Height), 6f))
                     using (var b = new SolidBrush(CloseHoverColor)) g.FillPath(b, p);
                 DrawX(g, RClose.X + RClose.Width / 2, RClose.Y + RClose.Height / 2, hover == HClose ? Color.White : LabelColor);
                 DrawDivider(g, 52);
@@ -617,12 +603,12 @@ namespace VoluHUD
                 DrawLabel(g, LabelSize, 80, 36);
                 // slider
                 Rectangle tr = RTrack;
-                using (var p = Glass.Rounded(new RectangleF(tr.X, tr.Y, tr.Width, tr.Height), 2f))
-                using (var b = new SolidBrush(Glass.Tint(58, 85))) g.FillPath(b, p);
+                using (var p = Surface.Rounded(new RectangleF(tr.X, tr.Y, tr.Width, tr.Height), 2f))
+                using (var b = new SolidBrush(Surface.Gray(85))) g.FillPath(b, p);
                 double f = (UiScale - MinS) / (MaxS - MinS); if (f < 0) f = 0; if (f > 1) f = 1;
                 float fw = (float)(tr.Width * f);
                 if (fw > 0)
-                    using (var p = Glass.Rounded(new RectangleF(tr.X, tr.Y, Math.Max(fw, 4f), tr.Height), 2f))
+                    using (var p = Surface.Rounded(new RectangleF(tr.X, tr.Y, Math.Max(fw, 4f), tr.Height), 2f))
                     using (var b = new SolidBrush(AccentColor)) g.FillPath(b, p);
                 float cx = tr.X + fw; if (cx < tr.X) cx = tr.X; if (cx > tr.Right) cx = tr.Right;
                 bool sliderHot = (hover == HSlider) || draggingSlider;
@@ -641,14 +627,13 @@ namespace VoluHUD
                     float bx = br.X, by = br.Y;
                     bool sel = (i == UiPos), hov = (hover == HPos0 + i);
                     RectangleF rr = new RectangleF(bx + 0.5f, by + 0.5f, br.Width - 1f, br.Height - 1f);
-                    using (var p = Glass.Rounded(rr, 6f))
-                    using (var b = new SolidBrush(sel ? accent : (hov ? Glass.Tint(40, 68) : Glass.Tint(24, 54))))
+                    using (var p = Surface.Rounded(rr, 6f))
+                    using (var b = new SolidBrush(sel ? accent : (hov ? Surface.Gray(68) : Surface.Gray(54))))
                         g.FillPath(b, p);
-                    if (sel) using (var p = Glass.Rounded(rr, 6f)) using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(pen, p);
-                    else if (Glass.Enabled) using (var p = Glass.Rounded(rr, 6f)) using (var pen = new Pen(Color.FromArgb(34, 255, 255, 255), 1f)) g.DrawPath(pen, p);
+                    if (sel) using (var p = Surface.Rounded(rr, 6f)) using (var pen = new Pen(Color.FromArgb(150, 255, 255, 255), 1f)) g.DrawPath(pen, p);
                     float sx = bx + 6f, sy = by + 6f, sw = 16f, sh = 11f;
                     Color gc = sel ? Color.White : Color.FromArgb(205, 205, 205);
-                    using (var p = Glass.Rounded(new RectangleF(sx, sy, sw, sh), 2f))
+                    using (var p = Surface.Rounded(new RectangleF(sx, sy, sw, sh), 2f))
                     using (var pen = new Pen(gc, 1.3f)) g.DrawPath(pen, p);
                     using (var pen = new Pen(sel ? Color.FromArgb(230, 230, 230) : Color.FromArgb(150, 150, 150), 1.2f))
                     {
@@ -668,36 +653,31 @@ namespace VoluHUD
                     using (var b = new SolidBrush(sel ? Color.White : accent)) g.FillEllipse(b, dx - 2.0f, dy - 2.0f, 4.0f, 4.0f);
                 }
 
-                // glass row
-                DrawLabel(g, LabelGlass, 158, 30);
-                DrawOption(g, RToggleGlass, UiGlass, hover == HGlass, UiGlass ? ToggleOn : ToggleOff);
-                DrawDesc(g, DescGlass, new RectangleF(224, 154, 176, 44));
-
-                DrawDivider(g, 208);
+                DrawDivider(g, 166);
 
                 // VOLUME
-                DrawHeading(g, HeadingVolume, 217);
-                DrawLabel(g, LabelStep, 236, 28);
+                DrawHeading(g, HeadingVolume, 175);
+                DrawLabel(g, LabelStep, 194, 28);
                 for (int i = 0; i < StepVals.Length; i++)
                     DrawOption(g, StepRect(i), StepVals[i] == UiStep, hover == HStep0 + i, StepVals[i].ToString() + " %");
-                DrawLabel(g, LabelCurve, 272, 28);
+                DrawLabel(g, LabelCurve, 230, 28);
                 for (int i = 0; i < CurveKeys.Length; i++)
                     DrawOption(g, CurveRect(i), i == UiCurve, hover == HCurve0 + i, CurveNames[i]);
 
-                DrawDivider(g, 310);
+                DrawDivider(g, 268);
 
                 // SYSTEM
-                DrawHeading(g, HeadingSystem, 319);
-                DrawLabel(g, LabelStartup, 338, 28);
+                DrawHeading(g, HeadingSystem, 277);
+                DrawLabel(g, LabelStartup, 296, 28);
                 DrawOption(g, RToggleStart, UiStartup, hover == HStart, UiStartup ? ToggleOn : ToggleOff);
-                DrawDesc(g, DescStartup, new RectangleF(224, 338, 176, 28));
-                DrawLabel(g, LabelUpdates, 374, 28);
+                DrawDesc(g, DescStartup, new RectangleF(224, 296, 176, 28));
+                DrawLabel(g, LabelUpdates, 332, 28);
                 DrawOption(g, RToggleUpd, UiUpdateCheck, hover == HUpd, UiUpdateCheck ? ToggleOn : ToggleOff);
                 if (UpdateAvailable && UpdateTag.Length > 0)
                     DrawButton(g, RUpdateBtn, hover == HUpdateBtn, UpdateTag, AccentColor, Color.FromArgb(192, 158, 186), Color.White);
                 else
-                    DrawDesc(g, DescUpdates, new RectangleF(224, 374, 176, 28));
-                DrawLabel(g, LabelLanguage, 410, 28);
+                    DrawDesc(g, DescUpdates, new RectangleF(224, 332, 176, 28));
+                DrawLabel(g, LabelLanguage, 368, 28);
                 int li = LanguageToIndex(UiLanguage);
                 string[] langNames = { LangAuto, LangCs, LangEn };
                 for (int i = 0; i < LanguageKeys.Length; i++)
@@ -706,23 +686,23 @@ namespace VoluHUD
                 {
                     using (var sfH = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                     using (var b = new SolidBrush(MutedColor))
-                        g.DrawString(UiEffectiveLang == "cs" ? LangCs : LangEn, fSmall, b, new RectangleF(335, 410, 66, 28), sfH);
+                        g.DrawString(UiEffectiveLang == "cs" ? LangCs : LangEn, fSmall, b, new RectangleF(335, 368, 66, 28), sfH);
                 }
 
-                DrawDivider(g, 448);
+                DrawDivider(g, 406);
 
                 // auto-save status line
                 using (var sfS = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
                 using (var b = new SolidBrush(SaveFailed ? WarningColor : MutedColor))
-                    g.DrawString(SaveFailed ? StatusSaveFailed : StatusSaved, fSmall, b, new RectangleF(20, 456, 380, 16), sfS);
+                    g.DrawString(SaveFailed ? StatusSaveFailed : StatusSaved, fSmall, b, new RectangleF(20, 414, 380, 16), sfS);
 
                 // footer buttons
-                Color pillFill = Glass.Tint(24, 54), pillHover = Glass.Tint(46, 68);
+                Color pillFill = Surface.Gray(54), pillHover = Surface.Gray(68);
                 DrawButton(g, RAbout, hover == HAbout, BtnAbout, pillFill, pillHover, LabelColor);
                 DrawButton(g, RFolder, hover == HFolder, BtnFolder, pillFill, pillHover, LabelColor);
                 DrawButton(g, RReset, hover == HReset, BtnReset, pillFill, pillHover, LabelColor);
-                Color dangerFill = Glass.Enabled ? Color.FromArgb(120, 190, 74, 80) : Color.FromArgb(104, 58, 62);
-                Color dangerHover = Glass.Enabled ? Color.FromArgb(176, 204, 82, 88) : Color.FromArgb(150, 70, 74);
+                Color dangerFill = Color.FromArgb(104, 58, 62);
+                Color dangerHover = Color.FromArgb(150, 70, 74);
                 DrawButton(g, RUninstall, hover == HUninstall, BtnUninstall, dangerFill, dangerHover, Color.FromArgb(255, 236, 236));
 
                 // keyboard focus ring around the focused control
@@ -732,7 +712,6 @@ namespace VoluHUD
                     {
                         case FScale: DrawFocusRing(g, new Rectangle(130, 86, 180, 24)); break;
                         case FPos: DrawFocusRing(g, PosRect(UiPos)); break;
-                        case FGlass: DrawFocusRing(g, RToggleGlass); break;
                         case FStep:
                             for (int i = 0; i < StepVals.Length; i++) if (StepVals[i] == UiStep) DrawFocusRing(g, StepRect(i));
                             break;

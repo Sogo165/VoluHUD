@@ -106,7 +106,7 @@ namespace VoluHUD
         }
 
         // Removes autostart (only when it points to this exe), the Apps & features entry (only when it points to
-        // this exe), legacy v1 helper files, optional user settings and schedules the exe self-delete.
+        // this exe), legacy 0.1/0.2 helper files, optional user settings and schedules the exe self-delete.
         public static RemovalResult Remove(string exePath, bool purgeSettings, bool scheduleSelfDelete)
         {
             RemovalResult r = new RemovalResult();
@@ -114,7 +114,7 @@ namespace VoluHUD
             try { exe = Path.GetFullPath(exePath); } catch { exe = exePath; }
             string dir = ExeDir(exe);
 
-            // 1) autostart (HKCU Run) - only our own value; legacy v1 value is always removed
+            // 1) autostart (HKCU Run) - only our own value; legacy 0.1/0.2 value is always removed
             try
             {
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Program.RunKeyPath, true))
@@ -147,7 +147,7 @@ namespace VoluHUD
             }
             catch (Exception ex1) { r.Ok = false; r.Errors.Add("uninstall entry: " + ex1.Message); }
 
-            // 3) legacy v1 helper files (%LOCALAPPDATA%\VoluHUD\VoluHUD.ps1) - selective, never recursive
+            // 3) legacy 0.1/0.2 helper files (%LOCALAPPDATA%\VoluHUD\VoluHUD.ps1) - selective, never recursive
             Program.CleanupLegacyHelper();
 
             // 4) optional purge of our own settings (legacy Volume2MediaHelper data is never touched)

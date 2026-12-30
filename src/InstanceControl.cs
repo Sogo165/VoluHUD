@@ -97,7 +97,7 @@ namespace VoluHUD
         //   onlyExePath == null : every VoluHUD process of this session (used by --install / --stop)
         // First asks the running instance to exit cleanly via the named Exit event, waits, and only then kills
         // whatever is still alive (e.g. an older version that does not listen to the event).
-        // killLegacy also terminates the v1.x Volume2MediaHelper watchdog/helper, if present.
+        // killLegacy also terminates the 0.1/0.2 Volume2MediaHelper watchdog/helper, if present.
         public static bool StopRunning(string onlyExePath, bool killLegacy)
         {
             Process me = Process.GetCurrentProcess();
