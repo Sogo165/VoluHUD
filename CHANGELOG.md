@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 - 2026-12-30
+
+- Settings panel: **Step** row — volume step per key press: 1 %, 2 %, 5 % or 10 % (default 2 %).
+- Settings panel: **Curve** row — volume curve `Windows` (linear, same as the original Windows volume keys) or `dB` (logarithmic: slider position is linear in decibels, −60 dB … 0 dB, 1 % = 0.6 dB). In dB mode the volume bar shows the level in decibels (e.g. `-12.4 dB`) instead of percent.
+- Slider and volume keys follow the chosen curve and step; changes stay valid while switching between curves.
+- Settings `Step=` and `Curve=` added to `%APPDATA%\VoluHUD\settings.ini` and `HKCU\Software\VoluHUD` (old settings files and registry keys migrate with defaults 2 % / Windows).
+
 ## 1.0.0 - 2026-12-30
 
 First public release (successor of the private `Volume2MediaHelper` helper and its earlier Volume²-based versions).

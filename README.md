@@ -6,14 +6,15 @@ A tiny, self-contained **media card + volume bar** for Windows 10/11 — a moder
 
 ## Features
 
-- **Volume bar with personality** — speaker/mute button, smooth 0–100 % slider (1 % steps, drag), percentage readout, hover glow and growth. Replaces the Windows volume OSD for volume-key changes.
+- **Volume bar with personality** — speaker/mute button, smooth 0–100 % slider (1 % steps, drag), percentage readout (decibels in dB mode), hover glow and growth. Replaces the Windows volume OSD for volume-key changes.
 - **Media card** — album art, title, artist, progress bar (click to seek), previous / play-pause / next buttons, and an **open player ↗** button. Changes of what is playing in the background never pop the card up.
-- **Volume keys that belong to the app** — Volume Up / Down / Mute are handled by VoluHUD itself via CoreAudio: 2 % per step, holding a key repeats the steps, changing volume un-mutes, Mute toggles. Media keys (play/pause, next, prev, stop) are only observed and still go to your player.
+- **Volume keys that belong to the app** — Volume Up / Down / Mute are handled by VoluHUD itself via CoreAudio: configurable **step** 1 / 2 / 5 / 10 % per press (default 2 %), holding a key repeats the steps, changing volume un-mutes, Mute toggles. Media keys (play/pause, next, prev, stop) are only observed and still go to your player.
+- **Volume curve** — `Windows` (linear, identical to the original Windows volume keys) or `dB` (logarithmic: slider position is linear in decibels, −60 dB … 0 dB; the bar reads the level in dB, e.g. `-12.4 dB`; 1 % of the slider = 0.6 dB).
 - **One group, six positions** — the volume bar and the card stay together (bar at the very top or bottom, card right below/above it). Pick a corner or center edge in the settings panel.
-- **Size panel** — gear button on the card opens a small panel with scale 80–160 % (5 % steps) and 6 screen positions.
+- **Settings panel** — gear button on the card opens a small panel with scale 80–160 % (5 % steps), 6 screen positions, volume step (1 / 2 / 5 / 10 %) and volume curve (Windows / dB).
 - **Collapse to a thin strip**, expand again with one click, or close everything with ✕.
 - **Auto-hide** — fades away ~2.5 s after the last action; stays visible while you hover the card, panel or volume bar.
-- **Remembers everything** — scale and position are stored in `%APPDATA%\VoluHUD\settings.ini` and mirrored to `HKCU\Software\VoluHUD`.
+- **Remembers everything** — scale, position, step and curve are stored in `%APPDATA%\VoluHUD\settings.ini` and mirrored to `HKCU\Software\VoluHUD`.
 - **Self-contained & robust** — Windows APIs only (PowerShell 5.1 + .NET Framework 4.x that ship with Windows). Single instance, auto-restart watchdog, autostart via HKCU Run.
 - **Localized** — Czech on Czech Windows, English everywhere else (`-Lang cs|en` or `VOLUHUD_LANG` to override).
 
@@ -53,7 +54,7 @@ Remove-Item 'HKCU:\Software\VoluHUD' -Recurse -Force      # settings backup (opt
 
 ## Usage tips
 
-- **Gear ⚙ on the card** opens the settings panel: drag the slider to scale everything (80–160 %, 5 % steps), click one of the six screen buttons to move the group: top-left, top-right, bottom-right, bottom-left, bottom-center, top-center.
+- **Gear ⚙ on the card** opens the settings panel: drag the slider to scale everything (80–160 %, 5 % steps), click one of the six screen buttons to move the group (top-left, top-right, bottom-right, bottom-left, bottom-center, top-center), pick the volume **step** (1 %, 2 %, 5 %, 10 %) and the **curve** (`Windows` = linear like Windows itself, `dB` = logarithmic with a decibel readout).
 - **✕** closes the card, the settings panel and the volume bar immediately; the next media or volume key brings them back.
 - **⌄** collapses the card into a slim strip; click the strip (or its ⌃) to expand it again.
 - **↗** opens the app that is currently playing.
@@ -63,7 +64,7 @@ Remove-Item 'HKCU:\Software\VoluHUD' -Recurse -Force      # settings backup (opt
 
 | Path | Purpose |
 | --- | --- |
-| `%APPDATA%\VoluHUD\settings.ini` | `Scale=` (0.80–1.60) and `Position=` (`top-left`, `top-right`, `bottom-right`, `bottom-left`, `bottom-center`, `top-center`). |
+| `%APPDATA%\VoluHUD\settings.ini` | `Scale=` (0.80–1.60), `Position=` (`top-left`, `top-right`, `bottom-right`, `bottom-left`, `bottom-center`, `top-center`), `Step=` (1, 2, 5 or 10), `Curve=` (`windows` or `db`). |
 | `HKCU\Software\VoluHUD` | Registry mirror of the same values (fallback + backup). |
 | `%LOCALAPPDATA%\VoluHUD\VoluHUD.ps1` | Helper script extracted from the exe (refreshed automatically on upgrades). |
 | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VoluHUD` | Autostart entry created by `--install`. |

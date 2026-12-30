@@ -20,14 +20,14 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Media card and volume bar for Windows")]
 [assembly: AssemblyProduct("VoluHUD")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 VoluHUD contributors")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 [assembly: ComVisible(false)]
 
 static class Program
 {
     const string AppName = "VoluHUD";
-    const string Version = "1.0.0";
+    const string Version = "1.1.0";
     const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunValueName = "VoluHUD";
     const string LegacyRunValueName = "Volume2MediaOsdHelper";

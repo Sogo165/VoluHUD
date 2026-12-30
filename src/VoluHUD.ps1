@@ -563,18 +563,28 @@ public class MediaCardForm : System.Windows.Forms.Form {
 }
 
 public class SizePanelForm : System.Windows.Forms.Form {
-    public const int PW = 270, PH = 96;
+    // rows: Size slider (0..48), Position (48..96), Step (96..144), Curve (144..192)
+    public const int PW = 270, PH = 192;
     public const int PosX0 = 84, PosY0 = 59, PosW = 26, PosH = 26, PosStep = 29;
+    public const int StepX0 = 84, StepY0 = 107, StepW = 40, OptH = 26, StepGap = 3;
+    public const int CurveX0 = 84, CurveY0 = 155, CurveW = 84, CurveGap = 4;
     public static readonly string[] PosKeys = { "top-left", "top-right", "bottom-right", "bottom-left", "bottom-center", "top-center" };
     public static string[] PosNames = { "top left", "top right", "bottom right", "bottom left", "bottom center", "top center" };
-    public static string LabelSize = "Size", LabelPosition = "Position";
+    public static readonly int[] StepVals = { 1, 2, 5, 10 };
+    public static readonly string[] CurveKeys = { "windows", "db" };
+    public static string[] CurveNames = { "Windows", "dB" };
+    public static string LabelSize = "Size", LabelPosition = "Position", LabelStep = "Step", LabelCurve = "Curve";
     public double UiScale = 1.0, MinS = 0.8, MaxS = 1.6;
     public int UiPos = 4;
+    public int UiStep = 2;   // volume step in % per key press (one of StepVals)
+    public int UiCurve = 0;  // 0 = windows (linear, same as Windows), 1 = db (logarithmic -60..0 dB)
     public Action<double> OnScaleChanged;
     public Action<int> OnPosChanged;
-    Font fLabel, fPct;
+    public Action<int> OnStepChanged;
+    public Action<int> OnCurveChanged;
+    Font fLabel, fPct, fBtn;
     bool dragging = false;
-    int hoverPos = -1;
+    int hoverPos = -1, hoverStep = -1, hoverCurve = -1;
     Bitmap buf = null;
     public bool IsDragging { get { return dragging; } }
     public SizePanelForm() {
@@ -588,6 +598,7 @@ public class SizePanelForm : System.Windows.Forms.Form {
         Text = "VoluHUDPanel";
         fLabel = new Font("Segoe UI", 11.5f, FontStyle.Regular, GraphicsUnit.Pixel);
         fPct = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
+        fBtn = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Pixel);
     }
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams {
@@ -602,7 +613,19 @@ public class SizePanelForm : System.Windows.Forms.Form {
         return -1;
     }
     public void SetPos(int i) { if (i < 0) i = 0; if (i >= PosKeys.Length) i = PosKeys.Length - 1; UiPos = i; Render(); }
-    public void ResetHover() { hoverPos = -1; if (Visible) Render(); }
+    public static int CurveToIndex(string key) {
+        if (key == null) return 0;
+        string k = key.Trim().ToLowerInvariant();
+        for (int i = 0; i < CurveKeys.Length; i++) { if (CurveKeys[i] == k) return i; }
+        return 0;
+    }
+    public static bool IsValidStep(int pct) {
+        for (int i = 0; i < StepVals.Length; i++) { if (StepVals[i] == pct) return true; }
+        return false;
+    }
+    public void SetStep(int pct) { if (!IsValidStep(pct)) pct = 2; UiStep = pct; Render(); }
+    public void SetCurve(int i) { if (i < 0) i = 0; if (i >= CurveKeys.Length) i = CurveKeys.Length - 1; UiCurve = i; Render(); }
+    public void ResetHover() { hoverPos = -1; hoverStep = -1; hoverCurve = -1; if (Visible) Render(); }
     public void SetScale(double s) { if (s < MinS) s = MinS; if (s > MaxS) s = MaxS; UiScale = s; Render(); }
     static GraphicsPath Rounded(RectangleF r, float radius) {
         float d = radius * 2f; var p = new GraphicsPath();
@@ -628,11 +651,34 @@ public class SizePanelForm : System.Windows.Forms.Form {
         }
         return -1;
     }
+    int HitStep(int x, int y) {
+        if (y < StepY0 || y >= StepY0 + OptH) return -1;
+        for (int i = 0; i < StepVals.Length; i++) {
+            int bx = StepX0 + i * (StepW + StepGap);
+            if (x >= bx && x < bx + StepW) return i;
+        }
+        return -1;
+    }
+    int HitCurve(int x, int y) {
+        if (y < CurveY0 || y >= CurveY0 + OptH) return -1;
+        for (int i = 0; i < CurveKeys.Length; i++) {
+            int bx = CurveX0 + i * (CurveW + CurveGap);
+            if (x >= bx && x < bx + CurveW) return i;
+        }
+        return -1;
+    }
     protected override void OnMouseDown(MouseEventArgs e) {
         if (e.Button == MouseButtons.Left) {
             int hp = HitPos(e.X, e.Y);
+            int hs = HitStep(e.X, e.Y);
+            int hc = HitCurve(e.X, e.Y);
             if (hp >= 0) {
                 if (hp != UiPos) { UiPos = hp; Render(); var a = OnPosChanged; if (a != null) a(hp); }
+            } else if (hs >= 0) {
+                int pct = StepVals[hs];
+                if (pct != UiStep) { UiStep = pct; Render(); var a = OnStepChanged; if (a != null) a(pct); }
+            } else if (hc >= 0) {
+                if (hc != UiCurve) { UiCurve = hc; Render(); var a = OnCurveChanged; if (a != null) a(hc); }
             } else if (e.Y < 52) {
                 dragging = true; Capture = true; UpdateFromX(e.X);
             }
@@ -642,13 +688,26 @@ public class SizePanelForm : System.Windows.Forms.Form {
     protected override void OnMouseMove(MouseEventArgs e) {
         if (dragging) UpdateFromX(e.X);
         int hp = HitPos(e.X, e.Y);
-        if (hp != hoverPos) { hoverPos = hp; Render(); }
+        int hs = HitStep(e.X, e.Y);
+        int hc = HitCurve(e.X, e.Y);
+        if (hp != hoverPos || hs != hoverStep || hc != hoverCurve) { hoverPos = hp; hoverStep = hs; hoverCurve = hc; Render(); }
         base.OnMouseMove(e);
     }
     protected override void OnMouseUp(MouseEventArgs e) { dragging = false; Capture = false; base.OnMouseUp(e); }
     protected override void OnMouseCaptureChanged(EventArgs e) { if (!Capture) dragging = false; base.OnMouseCaptureChanged(e); }
     protected override void OnMouseEnter(EventArgs e) { Render(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hoverPos = -1; Render(); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { hoverPos = -1; hoverStep = -1; hoverCurve = -1; Render(); base.OnMouseLeave(e); }
+    void DrawOption(Graphics g, float bx, float by, float bw, float bh, bool sel, bool hov, string text) {
+        Color accent = Color.FromArgb(180, 142, 173);
+        RectangleF br = new RectangleF(bx + 0.5f, by + 0.5f, bw - 1f, bh - 1f);
+        using (var p = Rounded(br, 6f))
+        using (var b = new SolidBrush(sel ? accent : (hov ? Color.FromArgb(68, 68, 68) : Color.FromArgb(54, 54, 54))))
+            g.FillPath(b, p);
+        if (sel) using (var p = Rounded(br, 6f)) using (var pen = new Pen(Color.FromArgb(214, 184, 208), 1f)) g.DrawPath(pen, p);
+        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+        using (var b = new SolidBrush(sel ? Color.White : Color.FromArgb(210, 210, 210)))
+            g.DrawString(text, fBtn, b, new RectangleF(bx, by, bw, bh), sf);
+    }
     public void Render() {
         try { RenderCore(); } catch { }
     }
@@ -726,6 +785,26 @@ public class SizePanelForm : System.Windows.Forms.Form {
                 }
                 using (var b = new SolidBrush(sel ? Color.White : accent)) g.FillEllipse(b, dx - 2.0f, dy - 2.0f, 4.0f, 4.0f);
             }
+
+            // divider + volume step row (how much one volume key press moves the volume: 1 / 2 / 5 / 10 %)
+            using (var pen = new Pen(Color.FromArgb(62, 62, 62), 1f)) g.DrawLine(pen, 14, 96, PW - 14, 96);
+            using (var sf3 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
+            using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                g.DrawString(LabelStep, fLabel, b, new RectangleF(14, StepY0, 66, OptH), sf3);
+            for (int i = 0; i < StepVals.Length; i++) {
+                float bx = StepX0 + i * (StepW + StepGap);
+                DrawOption(g, bx, StepY0, StepW, OptH, StepVals[i] == UiStep, i == hoverStep, StepVals[i].ToString() + " %");
+            }
+
+            // divider + volume curve row: Windows (linear, same as Windows) vs dB (logarithmic -60..0 dB)
+            using (var pen = new Pen(Color.FromArgb(62, 62, 62), 1f)) g.DrawLine(pen, 14, 144, PW - 14, 144);
+            using (var sf4 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
+            using (var b = new SolidBrush(Color.FromArgb(210, 210, 210)))
+                g.DrawString(LabelCurve, fLabel, b, new RectangleF(14, CurveY0, 66, OptH), sf4);
+            for (int i = 0; i < CurveKeys.Length; i++) {
+                float bx = CurveX0 + i * (CurveW + CurveGap);
+                DrawOption(g, bx, CurveY0, CurveW, OptH, i == UiCurve, i == hoverCurve, CurveNames[i]);
+            }
         }
         Layered.Apply(Handle, buf, Left, Top, 1.0);
     }
@@ -737,8 +816,9 @@ public class VolumeBarForm : System.Windows.Forms.Form {
     public const int BarW = 300, BarH = 50, Pad = 14;
     public double UiScale = 1.0;
     public double VisualOpacity = 1.0;
-    public float Level = 0.5f;
+    public float Level = 0.5f;      // slider position 0..1 (curve-mapped to the CoreAudio scalar by the helper)
     public bool Muted = false;
+    public bool DbMode = false;     // true -> readout in dB (-60..0 dB), false -> readout in % (Windows/linear curve)
     public Action<double> OnSeek;
     public Action OnToggleMute;
 
@@ -930,11 +1010,20 @@ public class VolumeBarForm : System.Windows.Forms.Form {
             using (var b = new SolidBrush(Color.FromArgb(238, 238, 238))) g.FillEllipse(b, cx - 6f, 19f, 12f, 12f);
             using (var b = new SolidBrush(Muted ? Color.FromArgb(150, 150, 150) : AccentColor)) g.FillEllipse(b, cx - 3.6f, 21.4f, 7.2f, 7.2f);
 
-            // percentage (right-aligned at x=292, same 8 px margin as the speaker on the left)
-            int pct = (int)Math.Round(lv * 100.0);
+            // value readout (right-aligned at x=292, same 8 px margin as the speaker on the left):
+            // "NN %" on the Windows/linear curve, "-NN.N dB" on the logarithmic dB curve
+            string valText;
+            if (DbMode) {
+                double db = -60.0 * (1.0 - lv);
+                if (db > -0.05) db = 0.0;
+                valText = db.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " dB";
+            } else {
+                int pct = (int)Math.Round(lv * 100.0);
+                valText = pct.ToString() + " %";
+            }
             using (var sfR = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
             using (var b = new SolidBrush(Muted ? Color.FromArgb(170, 170, 170) : Color.White))
-                g.DrawString(pct.ToString() + " %", fPct, b, new RectangleF(236, 8, 56, 34), sfR);
+                g.DrawString(valText, fPct, b, new RectangleF(236, 8, 56, 34), sfR);
         }
         Layered.Apply(Handle, buf, Left, Top, VisualOpacity);
     }
@@ -954,6 +1043,9 @@ if ($script:uiLang -eq 'cs') {
     [SizePanelForm]::PosNames = [string[]]@('vlevo nahoře', 'vpravo nahoře', 'vpravo dole', 'vlevo dole', 'uprostřed dole', 'uprostřed nahoře')
     [SizePanelForm]::LabelSize = 'Velikost'
     [SizePanelForm]::LabelPosition = 'Poloha'
+    [SizePanelForm]::LabelStep = 'Krok'
+    [SizePanelForm]::LabelCurve = 'Křivka'
+    [SizePanelForm]::CurveNames = [string[]]@('Windows', 'dB')
 }
 
 [CardNative]::SetProcessDPIAware() | Out-Null
@@ -1054,6 +1146,8 @@ $script:volVisualY = 0.0
 $script:volAnimFrames = 0
 $script:volLevel = -1.0
 $script:volMute = $false
+$script:volStep = 2        # % of slider range per volume-key press: 1, 2, 5 or 10
+$script:volCurve = 'windows'  # 'windows' = linear scalar (same curve as Windows), 'db' = logarithmic -60..0 dB
 $script:volInit = $false
 $script:nextVolPoll = 0.0
 $script:lastVolLogAt = -1000.0
@@ -1070,6 +1164,48 @@ function Normalize-PositionKey([string]$k) {
     foreach ($x in [SizePanelForm]::PosKeys) { if ([string]$x -eq $t) { return $t } }
     return $null
 }
+function Normalize-CurveKey([string]$k) {
+    if (-not $k) { return $null }
+    $t = $k.Trim().ToLowerInvariant()
+    foreach ($x in [SizePanelForm]::CurveKeys) { if ([string]$x -eq $t) { return $t } }
+    return $null
+}
+# Slider position p (0..1, what the bar shows) <-> CoreAudio master volume scalar s (0..1 linear amplitude):
+#   windows: s = p                     (same response as Windows: 50 % = 0.5 amplitude)
+#   db:      p is linear in decibels, -60 dB at 0 % .. 0 dB at 100 %  ->  s = 10^(-60*(1-p)/20)
+function Volume-PositionFromScalar([double]$s) {
+    if ($s -le 0.0) { return 0.0 }
+    if ($s -ge 1.0) { return 1.0 }
+    if ($script:volCurve -eq 'db') {
+        $p = 1.0 + (20.0 * [Math]::Log10($s)) / 60.0
+        if ($p -lt 0.0) { $p = 0.0 }
+        if ($p -gt 1.0) { $p = 1.0 }
+        return $p
+    }
+    return $s
+}
+function Volume-ScalarFromPosition([double]$p) {
+    if ($p -le 0.0) { return 0.0 }
+    if ($p -ge 1.0) { return 1.0 }
+    if ($script:volCurve -eq 'db') {
+        return [Math]::Pow(10.0, (-60.0 * (1.0 - $p)) / 20.0)
+    }
+    return $p
+}
+function Get-VolumeReadout([double]$p) {
+    if ($script:volCurve -eq 'db') {
+        $db = -60.0 * (1.0 - $p)
+        if ($db -gt -0.05) { $db = 0.0 }
+        return ($db.ToString('0.0', [System.Globalization.CultureInfo]::InvariantCulture) + ' dB')
+    }
+    return ('{0:N0} %' -f ($p * 100.0))
+}
+function Update-VolumeBar([double]$scalar, [bool]$mute) {
+    $script:vol.DbMode = ($script:volCurve -eq 'db')
+    $p = Volume-PositionFromScalar $scalar
+    try { $script:vol.SetState([single]$p, [bool]$mute) } catch { }
+    return $p
+}
 function Read-SettingsFileFrom([string]$path) {
     $res = @{}
     try {
@@ -1083,6 +1219,12 @@ function Read-SettingsFileFrom([string]$path) {
                 } elseif ($line -match '^\s*Position\s*=\s*(.+?)\s*$') {
                     $pk = Normalize-PositionKey $Matches[1]
                     if ($pk) { $res['position'] = $pk }
+                } elseif ($line -match '^\s*Step\s*=\s*(.+?)\s*$') {
+                    $sv = 0
+                    if ([int]::TryParse($Matches[1], [ref]$sv) -and [SizePanelForm]::IsValidStep($sv)) { $res['step'] = $sv }
+                } elseif ($line -match '^\s*Curve\s*=\s*(.+?)\s*$') {
+                    $ck = Normalize-CurveKey $Matches[1]
+                    if ($ck) { $res['curve'] = $ck }
                 }
             }
         }
@@ -1114,6 +1256,16 @@ function Read-SettingsRegistryFrom([string]$name) {
                 $pk = Normalize-PositionKey ([string]$rawP)
                 if ($pk) { $res['position'] = $pk }
             }
+            $rawS = $k.GetValue('Step')
+            if ($null -ne $rawS) {
+                $sv = 0
+                if ([int]::TryParse([string]$rawS, [ref]$sv) -and [SizePanelForm]::IsValidStep($sv)) { $res['step'] = $sv }
+            }
+            $rawC = $k.GetValue('Curve')
+            if ($null -ne $rawC) {
+                $ck = Normalize-CurveKey ([string]$rawC)
+                if ($ck) { $res['curve'] = $ck }
+            }
             $k.Close()
         }
     } catch { }
@@ -1131,10 +1283,12 @@ function Save-Settings {
     $inv = [System.Globalization.CultureInfo]::InvariantCulture
     $str = $script:scale.ToString('F2', $inv)
     $pos = [string]$script:positionKey
+    $stepStr = [string]$script:volStep
+    $curveStr = [string]$script:volCurve
     try {
         if (-not (Test-Path -LiteralPath $script:settingsDir)) { New-Item -ItemType Directory -Path $script:settingsDir -Force | Out-Null }
         $tmp = $script:settingsFile + '.tmp'
-        [System.IO.File]::WriteAllText($tmp, ("Scale=" + $str + "`r`nPosition=" + $pos + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllText($tmp, ("Scale=" + $str + "`r`nPosition=" + $pos + "`r`nStep=" + $stepStr + "`r`nCurve=" + $curveStr + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
         if (Test-Path -LiteralPath $script:settingsFile) { [System.IO.File]::Delete($script:settingsFile) }
         [System.IO.File]::Move($tmp, $script:settingsFile)
     } catch { }
@@ -1143,6 +1297,8 @@ function Save-Settings {
         if ($k) {
             $k.SetValue('Scale', $str, [Microsoft.Win32.RegistryValueKind]::String)
             $k.SetValue('Position', $pos, [Microsoft.Win32.RegistryValueKind]::String)
+            $k.SetValue('Step', $stepStr, [Microsoft.Win32.RegistryValueKind]::String)
+            $k.SetValue('Curve', $curveStr, [Microsoft.Win32.RegistryValueKind]::String)
             $k.Close()
         }
     } catch { }
@@ -1154,15 +1310,25 @@ if ($setFile.ContainsKey('scale')) { $script:scale = [double]$setFile['scale'] }
 elseif ($setReg.ContainsKey('scale')) { $script:scale = [double]$setReg['scale'] }
 if ($setFile.ContainsKey('position')) { $script:positionKey = [string]$setFile['position'] }
 elseif ($setReg.ContainsKey('position')) { $script:positionKey = [string]$setReg['position'] }
+if ($setFile.ContainsKey('step')) { $script:volStep = [int]$setFile['step'] }
+elseif ($setReg.ContainsKey('step')) { $script:volStep = [int]$setReg['step'] }
+if ($setFile.ContainsKey('curve')) { $script:volCurve = [string]$setFile['curve'] }
+elseif ($setReg.ContainsKey('curve')) { $script:volCurve = [string]$setReg['curve'] }
+if (-not [SizePanelForm]::IsValidStep($script:volStep)) { $script:volStep = 2 }
+$ckNow = Normalize-CurveKey $script:volCurve
+if ($ckNow) { $script:volCurve = $ckNow } else { $script:volCurve = 'windows' }
 $script:positionIdx = [SizePanelForm]::KeyToIndex($script:positionKey)
 if ($script:positionIdx -lt 0) { $script:positionIdx = 4; $script:positionKey = 'bottom-center' }
 $script:card.SetScale($script:scale)
 $script:panel.SetScale($script:scale)
 $script:panel.SetPos($script:positionIdx)
+$script:panel.SetStep($script:volStep)
+$script:panel.SetCurve([SizePanelForm]::CurveToIndex($script:volCurve))
 $script:vol.SetScale($script:scale)
+$script:vol.DbMode = ($script:volCurve -eq 'db')
 # make sure both stores (settings.ini in %APPDATA% + HKCU backup) hold the values, so updates/restarts never reset them
 Save-Settings
-Log ("settings: scale={0:P0}, position={1}, lang={2}" -f $script:scale, $script:positionKey, $script:uiLang)
+Log ("settings: scale={0:P0}, position={1}, step={2}%, curve={3}, lang={4}" -f $script:scale, $script:positionKey, $script:volStep, $script:volCurve, $script:uiLang)
 function Request-QuickRefresh {
     $n = $script:sw.Elapsed.TotalMilliseconds
     $script:quick1 = $n + 200.0
@@ -1408,18 +1574,21 @@ $script:card.OnSeek = [Action[double]] {
 $script:vol.OnSeek = [Action[double]] {
     param($f)
     try {
+        # f is the slider position (0..1); the curve maps it to the CoreAudio scalar
         if ($f -lt 0.0) { $f = 0.0 }; if ($f -gt 1.0) { $f = 1.0 }
         $now = $script:sw.Elapsed.TotalMilliseconds
+        $scalar = Volume-ScalarFromPosition $f
         if ($script:volMute) { [VolumeProbe]::SetMute($false) | Out-Null; $script:volMute = $false }
-        [VolumeProbe]::Set([single]$f) | Out-Null
-        $script:volLevel = [double]$f
+        [VolumeProbe]::Set([single]$scalar) | Out-Null
+        $script:volLevel = [double]$scalar
+        $script:vol.DbMode = ($script:volCurve -eq 'db')
         $script:vol.SetState([single]$f, $false)
         $script:volActive = $true
         $script:volUntil = $now + $script:volShowTime
         $script:hoverHoldUntil = $now + 1500.0
         if (($now - $script:lastVolLogAt) -gt 150.0) {
             $script:lastVolLogAt = $now
-            Log ("volume slider -> {0:N0}%" -f ($f * 100.0))
+            Log ("volume slider -> {0} (scalar {1:F3})" -f (Get-VolumeReadout $f), $scalar)
         }
     } catch { Log ("volume slider error: " + $_.Exception.Message) }
 }
@@ -1430,7 +1599,8 @@ $script:vol.OnToggleMute = [Action] {
         [VolumeProbe]::SetMute($m) | Out-Null
         $script:volMute = $m
         $lv = if ($script:volLevel -lt 0.0) { 0.0 } else { $script:volLevel }
-        $script:vol.SetState([single]$lv, [bool]$m)
+        $script:vol.DbMode = ($script:volCurve -eq 'db')
+        $script:vol.SetState([single](Volume-PositionFromScalar $lv), [bool]$m)
         $script:volActive = $true
         $script:volUntil = $now + $script:volShowTime
         $script:hoverHoldUntil = $now + 1500.0
@@ -1463,6 +1633,8 @@ $script:card.OnSettingsToggle = [Action] {
         else {
             $script:panel.SetScale($script:scale)
             $script:panel.SetPos($script:positionIdx)
+            $script:panel.SetStep($script:volStep)
+            $script:panel.SetCurve([SizePanelForm]::CurveToIndex($script:volCurve))
             $script:panel.ResetHover()
             $script:panelShown = $true
             $script:card.SettingsMode = $true
@@ -1498,6 +1670,33 @@ $script:panel.OnPosChanged = [Action[int]] {
         try { $script:panel.ResetHover() } catch { }
         Save-Settings
         Log ("position -> {0} ({1})" -f $script:positionKey, [SizePanelForm]::PosNames[$i])
+    } catch { }
+}
+$script:panel.OnStepChanged = [Action[int]] {
+    param($pct)
+    try {
+        if (-not [SizePanelForm]::IsValidStep($pct)) { return }
+        $script:volStep = [int]$pct
+        $script:hoverHoldUntil = $script:sw.Elapsed.TotalMilliseconds + 1500.0
+        try { $script:panel.ResetHover() } catch { }
+        Save-Settings
+        Log ("volume step -> {0}%" -f $pct)
+    } catch { }
+}
+$script:panel.OnCurveChanged = [Action[int]] {
+    param($i)
+    try {
+        if ($i -lt 0 -or $i -ge [SizePanelForm]::CurveKeys.Length) { return }
+        $script:volCurve = [string][SizePanelForm]::CurveKeys[$i]
+        $script:vol.DbMode = ($script:volCurve -eq 'db')
+        $script:hoverHoldUntil = $script:sw.Elapsed.TotalMilliseconds + 1500.0
+        try { $script:panel.ResetHover() } catch { }
+        Save-Settings
+        $lvNow = if ($script:volLevel -lt 0.0) { 0.0 } else { $script:volLevel }
+        $pNow = Volume-PositionFromScalar $lvNow
+        $script:vol.DbMode = ($script:volCurve -eq 'db')
+        $script:vol.SetState([single]$pNow, [bool]$script:volMute)
+        Log ("volume curve -> {0} (now {1}, scalar {2:F3})" -f $script:volCurve, (Get-VolumeReadout $pNow), $lvNow)
     } catch { }
 }
 $script:card.OnClose = [Action] {
@@ -1682,7 +1881,8 @@ function Invoke-Frame([double]$now) {
     } catch { }
 
     # volume keys (volume up/down/mute): swallowed by our keyboard hook, applied here directly via CoreAudio.
-    # 2 % per step (key auto-repeat gives repeated steps), volume change unmutes, mute key toggles mute.
+    # Step size (1/2/5/10 % of the slider range, key auto-repeat gives repeated steps) and curve (Windows linear
+    # or logarithmic dB) come from the settings panel; volume change unmutes, mute key toggles mute.
     try {
         $vup = 0; $vdn = 0; $vmt = 0
         [MediaKeys]::TakeVolume([ref]$vup, [ref]$vdn, [ref]$vmt)
@@ -1692,26 +1892,28 @@ function Invoke-Frame([double]$now) {
             try { $okR = [VolumeProbe]::Read([ref]$lv, [ref]$mu) } catch { }
             if ($okR) {
                 $newMute = [bool]$mu
-                $newLevel = [double]$lv
+                $scalar = [double]$lv
                 if ($vmt -ne 0) {
                     if (($vmt % 2) -eq 1) { $newMute = -not $newMute }
                     [VolumeProbe]::SetMute([bool]$newMute) | Out-Null
                 }
                 if ($vup -ne 0 -or $vdn -ne 0) {
                     $steps = $vup - $vdn
-                    $newLevel = $newLevel + $steps * 0.02
-                    if ($newLevel -lt 0.0) { $newLevel = 0.0 }; if ($newLevel -gt 1.0) { $newLevel = 1.0 }
-                    $newLevel = [Math]::Round($newLevel * 100.0) / 100.0
+                    $pos = Volume-PositionFromScalar $scalar
+                    $pos = $pos + $steps * ($script:volStep / 100.0)
+                    if ($pos -lt 0.0) { $pos = 0.0 }; if ($pos -gt 1.0) { $pos = 1.0 }
+                    $pos = [Math]::Round($pos * 100.0) / 100.0
+                    $scalar = Volume-ScalarFromPosition $pos
                     if ($newMute) { [VolumeProbe]::SetMute($false) | Out-Null; $newMute = $false }
-                    [VolumeProbe]::Set([single]$newLevel) | Out-Null
+                    [VolumeProbe]::Set([single]$scalar) | Out-Null
                 }
-                $script:volLevel = $newLevel; $script:volMute = $newMute
-                $script:vol.SetState([single]$newLevel, [bool]$newMute)
+                $script:volLevel = $scalar; $script:volMute = $newMute
+                $pos = Update-VolumeBar $scalar $newMute
                 $script:volActive = $true
                 $script:volUntil = $now + $script:volShowTime
                 if ($LogFile -and ($now - $script:lastVolLogAt) -gt 150.0) {
                     $script:lastVolLogAt = $now
-                    Log ("volume key (up={0}, down={1}, mute={2}) -> {3:N0}% mute={4}" -f $vup, $vdn, $vmt, ($newLevel * 100.0), $newMute)
+                    Log ("volume key (up={0}, down={1}, mute={2}) -> {3} (scalar {4:F3}) mute={5}" -f $vup, $vdn, $vmt, (Get-VolumeReadout $pos), $scalar, $newMute)
                 }
             }
         }
@@ -1734,17 +1936,17 @@ function Invoke-Frame([double]$now) {
             if (-not $script:volInit) {
                 $script:volInit = $true
                 $script:volLevel = [double]$lv; $script:volMute = [bool]$mu
-                $script:vol.SetState($lv, $mu)
+                Update-VolumeBar ([double]$lv) ([bool]$mu) | Out-Null
             } else {
                 $chg = [Math]::Abs([double]$lv - [double]$script:volLevel)
                 if ($chg -gt 0.0006 -or [bool]$mu -ne [bool]$script:volMute) {
                     $script:volLevel = [double]$lv; $script:volMute = [bool]$mu
-                    $script:vol.SetState($lv, $mu)
+                    $pNow = Update-VolumeBar ([double]$lv) ([bool]$mu)
                     $script:volActive = $true
                     $script:volUntil = $now + $script:volShowTime
                     if ($LogFile -and ($now - $script:lastVolLogAt) -gt 150.0) {
                         $script:lastVolLogAt = $now
-                        Log ("volume change -> {0:N0}% mute={1} shown={2}" -f ([double]$lv * 100.0), $mu, $script:volShown)
+                        Log ("volume change -> {0} (scalar {1:F3}) mute={2} shown={3}" -f (Get-VolumeReadout $pNow), ([double]$lv), $mu, $script:volShown)
                     }
                 }
             }
