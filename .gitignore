@@ -1,0 +1,4 @@
+# build output (VoluHUD.exe is attached to GitHub Releases instead)
+dist/
+*.tmp
+*.log
